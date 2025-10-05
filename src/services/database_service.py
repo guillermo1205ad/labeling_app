@@ -3,7 +3,7 @@ Servicio de base de datos para la aplicación de anotación colaborativa
 """
 import logging
 from datetime import datetime, timezone
-from typing import List, Optional, Tuple
+from typing import List, Optional, Sequence, Tuple, Union
 from sqlalchemy.orm import Session
 from models.database import DatabaseManager, User, Image, Annotation
 import os
@@ -1163,7 +1163,7 @@ class DatabaseService:
     def export_dataset(
         self,
         format: str = "csv",
-        status: Optional[str] = None,
+        status: Optional[Union[str, Sequence[str]]] = None,
         user_id: Optional[int] = None,
         filename: str = "dataset"
     ):
@@ -1223,7 +1223,12 @@ class DatabaseService:
 
             # Filtros por estado
             if status:
-                query = query.filter(Annotation.status == status)
+                if isinstance(status, str):
+                    query = query.filter(Annotation.status == status)
+                else:
+                    status_values: List[str] = [value for value in status if value]
+                    if status_values:
+                        query = query.filter(Annotation.status.in_(status_values))
             # Filtro por usuario ya aplicado en join_condition
 
             query = query.order_by(Image.image_path)

@@ -894,7 +894,9 @@
             alert("No se encontró el token de autenticación.");
             return;
         }
-        fetch(`/api/v2/admin/export-dataset?format=${format}`, {
+        const extension = format === 'json' ? 'json' : 'csv';
+        const query = window.location.search || '';
+        fetch(`/api/v2/admin/export/dataset.${extension}${query}`, {
             method: 'GET',
             headers: {
                 'Authorization': `Bearer ${token}`

@@ -148,7 +148,8 @@ class AdminPanel {
         if (exportCsvBtn) {
             exportCsvBtn.addEventListener('click', function (e) {
                 e.preventDefault();
-                window.open('/api/v2/admin/export-dataset?format=csv', '_blank');
+                const query = window.location.search || '';
+                window.open(`/api/v2/admin/export/dataset.csv${query}`, '_blank');
             });
         }
 
@@ -157,7 +158,8 @@ class AdminPanel {
         if (exportJsonBtn) {
             exportJsonBtn.addEventListener('click', function (e) {
                 e.preventDefault();
-                window.open('/api/v2/admin/export-dataset?format=json', '_blank');
+                const query = window.location.search || '';
+                window.open(`/api/v2/admin/export/dataset.json${query}`, '_blank');
             });
         }
     }

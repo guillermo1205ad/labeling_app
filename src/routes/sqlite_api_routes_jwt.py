@@ -1057,7 +1057,7 @@ def export_dataset(ext):
             except ValueError:
                 return jsonify({'error': 'Invalid user id'}), 400
         # Llama al servicio de exportación con filtros
-        return db_service.export_dataset(ext=ext, status=status, user_id=user_id)
+        return db_service.export_dataset(format=ext, status=status, user_id=user_id)
     except Exception as e:
         logger.error(f"Error exportando dataset: {e}")
         return jsonify({'error': 'Error interno exportando dataset'}), 500
