@@ -52,3 +52,11 @@ nohup.out
 ngrok
 *.env
 src/data/words_cropped_raw/
+
+# No subir imágenes ni datos pesados
+src/data/words_cropped_raw/
+src/data/words_raw/
+src/data/images/
+*.jpg
+*.png
+*.jpeg
