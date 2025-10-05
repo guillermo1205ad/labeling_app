@@ -1,0 +1,149 @@
+diff --git a/src/routes/sqlite_api_routes.py b/src/routes/sqlite_api_routes.py
+index 31f7e285e2572d96be3a6bbe9590fa464d595d4e..1de69359209f667d14c8616aa7153be98bfb2cee 100644
+--- a/src/routes/sqlite_api_routes.py
++++ b/src/routes/sqlite_api_routes.py
+@@ -1,33 +1,36 @@
+ """
+ Rutas API para la aplicación de anotación colaborativa con SQLite con JWT Auth
+ """
+-from flask import Blueprint, request, jsonify
++from flask import Blueprint, request, jsonify, Response
+ from services.database_service import DatabaseService
+ from services.jwt_service import jwt_required, admin_required, jwt_service
+ from services.security_utils import rate_limit, validate_json_input, SecurityUtils
+ import time
++import csv
++from io import StringIO
++from datetime import datetime
+ 
+ # Blueprint para las rutas de la aplicación SQLite
+ sqlite_api_bp = Blueprint('sqlite_api', __name__, url_prefix='/api/v2')
+ 
+ # Instancia del servicio de base de datos
+ db_service = DatabaseService()
+ 
+ # Instancia de utilidades de seguridad
+ security = SecurityUtils()
+ 
+ # Rutas de autenticación
+ @sqlite_api_bp.route('/login', methods=['POST'])
+ def login():
+     """Autenticación de usuario"""
+     data = request.get_json()
+     
+     if not data or 'username' not in data or 'password' not in data:
+         return jsonify({'error': 'Username and password required'}), 400
+     
+     user = db_service.authenticate_user(data['username'], data['password'])
+     
+     if user:
+         session['user_id'] = user.id
+         session['username'] = user.username
+         session['role'] = user.role
+diff --git a/src/routes/sqlite_api_routes.py b/src/routes/sqlite_api_routes.py
+index 31f7e285e2572d96be3a6bbe9590fa464d595d4e..1de69359209f667d14c8616aa7153be98bfb2cee 100644
+--- a/src/routes/sqlite_api_routes.py
++++ b/src/routes/sqlite_api_routes.py
+@@ -166,50 +169,102 @@ def update_annotation(annotation_id):
+     
+     if success:
+         return jsonify({'success': True, 'message': 'Annotation updated successfully'})
+     else:
+         return jsonify({'error': 'Annotation not found or permission denied'}), 404
+ 
+ @sqlite_api_bp.route('/annotations/<int:annotation_id>', methods=['GET'])
+ @login_required
+ def get_annotation(annotation_id):
+     """Obtiene una anotación específica"""
+     user_id = session['user_id']
+     user = db_service.get_user_by_id(user_id)
+     
+     # Los admins pueden ver cualquier anotación, los usuarios solo las suyas
+     if user.role == 'admin':
+         annotation = db_service.get_annotation_by_id(annotation_id)
+     else:
+         annotation = db_service.get_annotation_by_id(annotation_id, user_id)
+     
+     if annotation:
+         return jsonify(annotation.to_dict())
+     else:
+         return jsonify({'error': 'Annotation not found'}), 404
+ 
+ # Rutas de administración
++@sqlite_api_bp.route('/admin/export/dataset.<string:fmt>', methods=['GET'])
++@admin_required
++def export_dataset(fmt: str):
++    """Exporta el dataset completo en formato CSV o JSON."""
++    fmt = fmt.lower()
++    if fmt not in {'csv', 'json'}:
++        return jsonify({'error': 'Unsupported format. Use csv or json.'}), 400
++
++    status_param = request.args.get('status')
++    if status_param:
++        statuses = [status.strip() for status in status_param.split(',') if status.strip()]
++        if any(status.lower() == 'all' for status in statuses):
++            statuses = None
++    else:
++        statuses = ['corrected', 'approved']
++
++    dataset = db_service.export_dataset(statuses=statuses)
++
++    timestamp = datetime.utcnow().strftime('%Y%m%d_%H%M%S')
++    filename = f'dataset_{timestamp}.{fmt}'
++
++    if fmt == 'csv':
++        fieldnames = [
++            'annotation_id',
++            'image_id',
++            'image_path',
++            'initial_ocr_text',
++            'corrected_text',
++            'status',
++            'annotator',
++            'updated_at'
++        ]
++        buffer = StringIO()
++        writer = csv.DictWriter(buffer, fieldnames=fieldnames, extrasaction='ignore')
++        writer.writeheader()
++        for row in dataset:
++            writer.writerow({field: (row.get(field) or '') for field in fieldnames})
++
++        response = Response(buffer.getvalue(), mimetype='text/csv')
++        response.headers['Content-Disposition'] = f'attachment; filename={filename}'
++        response.headers['Content-Type'] = 'text/csv; charset=utf-8'
++        return response
++
++    response = jsonify({
++        'dataset': dataset,
++        'count': len(dataset)
++    })
++    response.headers['Content-Disposition'] = f'attachment; filename={filename}'
++    response.headers['Content-Type'] = 'application/json; charset=utf-8'
++    return response
++
++
+ @sqlite_api_bp.route('/admin/assignments', methods=['POST'])
+ @admin_required
+ def create_assignments():
+     """Asigna tareas a usuarios (solo admins)"""
+     data = request.get_json()
+     
+     if not data or 'user_ids' not in data or 'image_ids' not in data:
+         return jsonify({'error': 'user_ids and image_ids are required'}), 400
+     
+     user_ids = data['user_ids']
+     image_ids = data['image_ids']
+     
+     if not isinstance(user_ids, list) or not isinstance(image_ids, list):
+         return jsonify({'error': 'user_ids and image_ids must be arrays'}), 400
+     
+     assignments_created = db_service.assign_tasks(user_ids, image_ids)
+     
+     return jsonify({
+         'success': True,
+         'assignments_created': assignments_created
+     })
+ 
+ @sqlite_api_bp.route('/admin/assignments/auto', methods=['POST'])
+ @admin_required
+ def create_auto_assignments():

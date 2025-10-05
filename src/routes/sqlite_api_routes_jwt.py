@@ -3,8 +3,10 @@ Rutas API para la aplicación de anotación colaborativa con SQLite con JWT Auth
 """
 import os
 import logging
+import io
+import csv
 from datetime import datetime
-from flask import Blueprint, request, jsonify
+from flask import Blueprint, request, jsonify, Response
 from services.database_service import DatabaseService
 from services.jwt_service import jwt_required, admin_required, jwt_service
 from services.security_utils import rate_limit, validate_json_input, SecurityUtils
@@ -1027,3 +1029,35 @@ def get_notification_config():
     except Exception as e:
         logger.error(f"Error obteniendo configuración de notificaciones: {e}")
         return jsonify({'error': 'Error interno del servidor'}), 500
+
+
+
+# Endpoint para exportar dataset (CSV o JSON) con filtros opcionales
+@api_bp.route('/admin/export/dataset.<string:ext>', methods=['GET'])
+@admin_required
+def export_dataset(ext):
+    """
+    Exporta el dataset completo o filtrado por estado y usuario.
+    Uso:
+      GET /api/v2/admin/export/dataset.csv?status=corrected,approved&user=3
+      GET /api/v2/admin/export/dataset.json
+    Parámetros:
+      - ext: 'csv' o 'json'
+      - status: lista separada por comas (opcional)
+      - user: id de usuario (opcional)
+    """
+    try:
+        status = request.args.get('status')
+        if status:
+            status = [s.strip() for s in status.split(',') if s.strip()]
+        user_id = request.args.get('user')
+        if user_id is not None:
+            try:
+                user_id = int(user_id)
+            except ValueError:
+                return jsonify({'error': 'Invalid user id'}), 400
+        # Llama al servicio de exportación con filtros
+        return db_service.export_dataset(ext=ext, status=status, user_id=user_id)
+    except Exception as e:
+        logger.error(f"Error exportando dataset: {e}")
+        return jsonify({'error': 'Error interno exportando dataset'}), 500

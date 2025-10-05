@@ -700,6 +700,14 @@
             
             <div class="section-header">
                 <h3>Actividad Reciente</h3>
+                <div>
+                    <button class="btn btn-primary" onclick="exportDataset('csv')">
+                        📥 Exportar Dataset (CSV)
+                    </button>
+                    <button class="btn btn-primary" onclick="exportDataset('json')" style="margin-left: 0.5rem;">
+                        📤 Exportar Dataset (JSON)
+                    </button>
+                </div>
             </div>
             <div id="recent-activity">
                 <!-- Actividad cargada dinámicamente -->
@@ -787,7 +795,7 @@
                         <th>Usuario</th>
                         <th>Rol</th>
                         <th>Agreement c/ Admin</th>
-                        <th>Acciones</th>
+            <th>Acciones</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -812,7 +820,7 @@
                         <th>Ruta</th>
                         <th>Texto OCR (Preview)</th>
                         <th>Anotaciones</th>
-                        <th>Acciones</th>
+            <th>Acciones</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -825,9 +833,8 @@
         <div id="quality-tab" class="tab-content">
             <div class="section-header">
                 <h2>🔍 Control de Calidad</h2>
-                <button class="btn btn-primary" onclick="adminPanel.loadQualityControl()">🔄 Actualizar</button>
+                <button class="btn btn-primary" onclick="loadQualityControl()">🔄 Actualizar</button>
             </div>
-            
             <div style="background: #e8f4f8; padding: 1rem; border-radius: 8px; margin-bottom: 2rem; border-left: 4px solid #17a2b8;">
                 <h4 style="margin: 0 0 0.5rem 0; color: #0c5460;">ℹ️ ¿Qué es el Control de Calidad?</h4>
                 <p style="margin: 0; color: #0c5460;">
@@ -835,7 +842,6 @@
                     Permite revisar y consolidar las diferencias, adoptando la versión del usuario cuando sea más precisa.
                 </p>
             </div>
-            
             <div id="quality-control-list">
                 <!-- Datos de control de calidad cargados dinámicamente -->
                 <div style="text-align: center; padding: 3rem; color: #666;">
@@ -878,6 +884,116 @@
         </div>
     </div>
 
+</script>
     <script src="/static/js/sqlite_admin.js"></script>
+    <script>
+    // Exportar dataset con JWT
+    function exportDataset(format) {
+        const token = localStorage.getItem('access_token');
+        if (!token) {
+            alert("No se encontró el token de autenticación.");
+            return;
+        }
+        fetch(`/api/v2/admin/export-dataset?format=${format}`, {
+            method: 'GET',
+            headers: {
+                'Authorization': `Bearer ${token}`
+            }
+        }).then(response => {
+            if (!response.ok) {
+                alert("Error al exportar dataset");
+                return;
+            }
+            return response.blob();
+        }).then(blob => {
+            if (!blob) return;
+            const url = window.URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = format === 'csv' ? 'dataset.csv' : 'dataset.json';
+            document.body.appendChild(a);
+            a.click();
+            setTimeout(() => {
+                window.URL.revokeObjectURL(url);
+                document.body.removeChild(a);
+            }, 100);
+        }).catch(() => {
+            alert("Error al exportar dataset");
+        });
+    }
+
+    // Cargar y manejar control de calidad con JWT
+    function loadQualityControl() {
+        const token = localStorage.getItem('access_token');
+        const listDiv = document.getElementById('quality-control-list');
+        listDiv.innerHTML = `<div style="text-align: center; padding: 3rem; color: #666;">
+            <div style="font-size: 3rem; margin-bottom: 1rem;">⏳</div>
+            <p>Cargando datos de control de calidad...</p>
+        </div>`;
+        fetch('/api/v2/admin/quality-control', {
+            method: 'GET',
+            headers: {
+                'Authorization': `Bearer ${token}`
+            }
+        }).then(res => {
+            if (!res.ok) throw new Error();
+            return res.json();
+        }).then(data => {
+            if (!Array.isArray(data) || data.length === 0) {
+                listDiv.innerHTML = `<div style="text-align:center; color:#666; padding:2rem;">
+                    <div style="font-size:2rem;">✅</div>
+                    <p>No hay diferencias pendientes de control de calidad.</p>
+                </div>`;
+                return;
+            }
+            let html = `<table class="table"><thead>
+                <tr>
+                    <th>ID Imagen</th>
+                    <th>Usuario</th>
+                    <th>Anotación Usuario</th>
+                    <th>Anotación Admin</th>
+                    <th>Acción</th>
+                </tr>
+            </thead><tbody>`;
+            for (const item of data) {
+                html += `<tr>
+                    <td>${item.image_id}</td>
+                    <td>${item.username}</td>
+                    <td><pre style="white-space:pre-wrap; font-family:inherit;">${item.user_annotation || '<i>Sin anotación</i>'}</pre></td>
+                    <td><pre style="white-space:pre-wrap; font-family:inherit;">${item.admin_annotation || '<i>Sin anotación</i>'}</pre></td>
+                    <td>
+                        <button class="btn btn-success btn-sm" onclick="adoptAnnotation('${item.image_id}', '${item.username}')">
+                            Adoptar Anotación Usuario
+                        </button>
+                    </td>
+                </tr>`;
+            }
+            html += '</tbody></table>';
+            listDiv.innerHTML = html;
+        }).catch(() => {
+            listDiv.innerHTML = `<div class="message error">Error al cargar el control de calidad.</div>`;
+        });
+    }
+
+    function adoptAnnotation(imageId, username) {
+        const token = localStorage.getItem('access_token');
+        if (!confirm(`¿Seguro que deseas adoptar la anotación del usuario "${username}" para la imagen ${imageId}?`)) return;
+        fetch('/api/v2/admin/quality-control', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${token}`
+            },
+            body: JSON.stringify({ image_id: imageId, username })
+        }).then(res => {
+            if (!res.ok) throw new Error();
+            return res.json();
+        }).then(() => {
+            loadQualityControl();
+        }).catch(() => {
+            alert('Error al adoptar la anotación del usuario.');
+        });
+    }
+    </script>
 </body>
 </html>

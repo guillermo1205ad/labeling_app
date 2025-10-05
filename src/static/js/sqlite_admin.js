@@ -142,6 +142,24 @@ class AdminPanel {
             e.preventDefault();
             await this.createUser();
         });
+
+        // Listener para exportar CSV
+        const exportCsvBtn = document.getElementById('export-csv-btn');
+        if (exportCsvBtn) {
+            exportCsvBtn.addEventListener('click', function (e) {
+                e.preventDefault();
+                window.open('/api/v2/admin/export-dataset?format=csv', '_blank');
+            });
+        }
+
+        // Listener para exportar JSON
+        const exportJsonBtn = document.getElementById('export-json-btn');
+        if (exportJsonBtn) {
+            exportJsonBtn.addEventListener('click', function (e) {
+                e.preventDefault();
+                window.open('/api/v2/admin/export-dataset?format=json', '_blank');
+            });
+        }
     }
 
     async loadGeneralStats() {
@@ -1354,17 +1372,14 @@ async function deleteUser(userId, username) {
     if (!confirm(`¿Estás COMPLETAMENTE SEGURO de eliminar al usuario "${username}"?\n\nEsta acción eliminará:\n- El usuario\n- TODAS sus anotaciones\n\nEsta acción NO SE PUEDE DESHACER.`)) {
         return;
     }
-    
     // Confirmación adicional
     if (!confirm(`¡ÚLTIMA CONFIRMACIÓN!\n\n¿Eliminar definitivamente a "${username}" y todas sus anotaciones?`)) {
         return;
     }
-    
     try {
         const response = await adminPanel.makeRequest(`/api/v2/admin/users/${userId}`, {
             method: 'DELETE'
         });
-        
         if (response && response.ok) {
             alert('Usuario eliminado correctamente');
             await adminPanel.loadUsers(); // Actualizar la tabla

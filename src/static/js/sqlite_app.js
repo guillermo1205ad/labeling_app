@@ -379,7 +379,7 @@ class EditModeManager {
         const editInput = document.getElementById('editInput');
         const correctBtn = document.getElementById('correctBtn');
         const editBtn = document.getElementById('editBtn');
-        const discardBtn = document.getElementById('discardBtn');
+        // const discardBtn = document.getElementById('discardBtn');
         const saveEditBtn = document.getElementById('saveEditBtn');
         const cancelBtn = document.getElementById('cancelBtn');
         
@@ -391,7 +391,7 @@ class EditModeManager {
         
         correctBtn.classList.add('hidden');
         editBtn.classList.add('hidden');
-        discardBtn.classList.add('hidden');
+        // discardBtn.classList.add('hidden');
         saveEditBtn.classList.remove('hidden');
         cancelBtn.classList.remove('hidden');
     }
@@ -402,7 +402,7 @@ class EditModeManager {
         const editInput = document.getElementById('editInput');
         const correctBtn = document.getElementById('correctBtn');
         const editBtn = document.getElementById('editBtn');
-        const discardBtn = document.getElementById('discardBtn');
+        // const discardBtn = document.getElementById('discardBtn');
         const saveEditBtn = document.getElementById('saveEditBtn');
         const cancelBtn = document.getElementById('cancelBtn');
         
@@ -411,7 +411,7 @@ class EditModeManager {
         
         correctBtn.classList.remove('hidden');
         editBtn.classList.remove('hidden');
-        discardBtn.classList.remove('hidden');
+        // discardBtn.classList.remove('hidden');
         saveEditBtn.classList.add('hidden');
         cancelBtn.classList.add('hidden');
     }
@@ -441,7 +441,7 @@ class KeyboardHandler {
                 }
                 return;
             }
-            
+
             // Atajos globales
             switch(e.key) {
                 case '1':
@@ -455,12 +455,6 @@ class KeyboardHandler {
                     e.preventDefault();
                     this.appController.uiManager.highlightButton('editBtn');
                     this.appController.toggleEditMode();
-                    break;
-                case '3':
-                case 'Delete':
-                    e.preventDefault();
-                    this.appController.uiManager.highlightButton('discardBtn');
-                    this.appController.submitAction('discarded');
                     break;
                 case ' ':
                     if (!e.ctrlKey && !e.altKey && !e.shiftKey) {
@@ -573,7 +567,7 @@ class AppController {
     setupEventListeners() {
         document.getElementById('correctBtn').addEventListener('click', () => this.submitAction('approved'));
         document.getElementById('editBtn').addEventListener('click', () => this.toggleEditMode());
-        document.getElementById('discardBtn').addEventListener('click', () => this.submitAction('discarded'));
+        // document.getElementById('discardBtn').addEventListener('click', () => this.submitAction('discarded'));
         document.getElementById('saveEditBtn').addEventListener('click', () => this.saveEdit());
         document.getElementById('cancelBtn').addEventListener('click', () => this.cancelEdit());
         
@@ -943,7 +937,7 @@ class AppController {
     }
 
     disableButtons(disabled) {
-        const buttons = ['correctBtn', 'editBtn', 'discardBtn'];
+        const buttons = ['correctBtn', 'editBtn'];
         buttons.forEach(buttonId => {
             const button = document.getElementById(buttonId);
             if (button) {

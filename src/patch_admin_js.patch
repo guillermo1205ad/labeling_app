@@ -1,0 +1,245 @@
+diff --git a/src/static/js/sqlite_admin.js b/src/static/js/sqlite_admin.js
+index c61f02ed05db90eb708cbf43ef9bd8122a90b8a0..f9d0b3b0a26efbde13084280bedd7339a9ce1b90 100644
+--- a/src/static/js/sqlite_admin.js
++++ b/src/static/js/sqlite_admin.js
+@@ -48,122 +48,217 @@ function checkJWTAuth() {
+         return false;
+     }
+ }
+ 
+ // ========== CLASES PRINCIPALES ==========
+ 
+ // Importar servicios JWT del archivo principal
+ // (En un entorno de producción usaríamos módulos ES6)
+ 
+ class AdminPanel {
+     constructor() {
+         this.checkAuthentication();
+         this.init();
+     }
+ 
+     checkAuthentication() {
+         // La verificación principal ya se hizo en checkJWTAuth()
+         // Solo verificamos que tengamos token para las requests
+         const token = localStorage.getItem('access_token');
+         if (!token) {
+             window.location.href = '/login';
+             return;
+         }
+     }
+ 
+-    getAuthHeaders() {
++    getAuthHeaders(includeJson = true) {
+         const token = localStorage.getItem('access_token');
+-        return {
+-            'Authorization': `Bearer ${token}`,
+-            'Content-Type': 'application/json'
++        const headers = {
++            'Authorization': `Bearer ${token}`
+         };
++
++        if (includeJson) {
++            headers['Content-Type'] = 'application/json';
++        }
++
++        return headers;
+     }
+ 
+     async makeRequest(url, options = {}) {
++        const includeJson = options.includeJson !== undefined ? options.includeJson : true;
++        const providedHeaders = options.headers ? { ...options.headers } : {};
++        delete options.includeJson;
++
+         options.headers = {
+-            ...options.headers,
+-            ...this.getAuthHeaders()
++            ...this.getAuthHeaders(includeJson),
++            ...providedHeaders
+         };
+ 
+         let response = await fetch(url, options);
+ 
+         // Si el token expiró, intentar renovarlo
+-        if (response.status === 401) {
++        if (response && response.status === 401) {
+             const refreshToken = localStorage.getItem('refresh_token');
+             if (refreshToken) {
+                 try {
+                     const refreshResponse = await fetch('/api/v2/refresh', {
+                         method: 'POST',
+                         headers: { 'Content-Type': 'application/json' },
+                         body: JSON.stringify({ refresh_token: refreshToken })
+                     });
+ 
+-                    if (refreshResponse.ok) {
+-                        const data = await refreshResponse.json();
+-                        localStorage.setItem('access_token', data.access_token);
+-                        if (data.refresh_token) {
+-                            localStorage.setItem('refresh_token', data.refresh_token);
++                        if (refreshResponse.ok) {
++                            const data = await refreshResponse.json();
++                            localStorage.setItem('access_token', data.access_token);
++                            if (data.refresh_token) {
++                                localStorage.setItem('refresh_token', data.refresh_token);
++                            }
++
++                            // Reintentar la request original
++                            options.headers = {
++                                ...this.getAuthHeaders(includeJson),
++                                ...providedHeaders
++                            };
++                            response = await fetch(url, options);
++                        } else {
++                            window.location.href = '/login';
++                            return;
+                         }
+-
+-                        // Reintentar la request original
+-                        options.headers = {
+-                            ...options.headers,
+-                            ...this.getAuthHeaders()
+-                        };
+-                        response = await fetch(url, options);
+-                    } else {
+-                        window.location.href = '/login';
+-                        return;
+-                    }
+                 } catch (error) {
+                     window.location.href = '/login';
+                     return;
+                 }
+             } else {
+                 window.location.href = '/login';
+                 return;
+             }
+         }
+ 
+         return response;
+     }
+ 
+     async init() {
+         await this.loadGeneralStats();
+         await this.loadRecentActivity();
+         await this.loadUsers();
+         await this.loadImages();
+         await this.loadQualityControl();
+         this.setupEventListeners();
+     }
+ 
+     setupEventListeners() {
+         // Form para crear usuario
+         document.getElementById('create-user-form').addEventListener('submit', async (e) => {
+             e.preventDefault();
+             await this.createUser();
+         });
++
++        const exportCsvBtn = document.getElementById('export-csv-btn');
++        if (exportCsvBtn) {
++            exportCsvBtn.addEventListener('click', async () => {
++                await this.exportDataset('csv');
++            });
++        }
++
++        const exportJsonBtn = document.getElementById('export-json-btn');
++        if (exportJsonBtn) {
++            exportJsonBtn.addEventListener('click', async () => {
++                await this.exportDataset('json');
++            });
++        }
++    }
++
++    showExportMessage(type, text) {
++        const messageElement = document.getElementById('export-dataset-message');
++        if (!messageElement) {
++            return;
++        }
++
++        messageElement.style.display = 'block';
++        messageElement.textContent = text;
++        if (type === 'success') {
++            messageElement.className = 'message success';
++        } else if (type === 'error') {
++            messageElement.className = 'message error';
++        } else {
++            messageElement.className = 'message';
++        }
++    }
++
++    async exportDataset(format = 'csv') {
++        const normalizedFormat = format.toLowerCase();
++        if (!['csv', 'json'].includes(normalizedFormat)) {
++            this.showExportMessage('error', 'Formato no soportado.');
++            return;
++        }
++
++        this.showExportMessage(null, 'Generando archivo de dataset...');
++
++        try {
++            const response = await this.makeRequest(`/api/v2/admin/export/dataset.${normalizedFormat}?status=corrected,approved`, {
++                method: 'GET',
++                includeJson: false,
++                headers: {
++                    'Accept': normalizedFormat === 'csv' ? 'text/csv' : 'application/json'
++                }
++            });
++
++            if (!response || !response.ok) {
++                this.showExportMessage('error', 'No se pudo exportar el dataset.');
++                return;
++            }
++
++            const blob = await response.blob();
++            let filename = `dataset.${normalizedFormat}`;
++            const disposition = response.headers.get('Content-Disposition');
++            if (disposition) {
++                const match = disposition.match(/filename=([^;]+)/i);
++                if (match && match[1]) {
++                    filename = match[1].replace(/"/g, '').trim();
++                }
++            }
++
++            const url = window.URL.createObjectURL(blob);
++            const link = document.createElement('a');
++            link.href = url;
++            link.download = filename;
++            document.body.appendChild(link);
++            link.click();
++            document.body.removeChild(link);
++            window.URL.revokeObjectURL(url);
++
++            this.showExportMessage('success', `Dataset exportado correctamente (${normalizedFormat.toUpperCase()}).`);
++            setTimeout(() => {
++                const messageElement = document.getElementById('export-dataset-message');
++                if (messageElement) {
++                    messageElement.style.display = 'none';
++                }
++            }, 4000);
++        } catch (error) {
++            console.error('Error exporting dataset:', error);
++            this.showExportMessage('error', 'Ocurrió un error al exportar el dataset.');
++        }
+     }
+ 
+     async loadGeneralStats() {
+         try {
+             const response = await this.makeRequest('/api/v2/admin/stats');
+             if (response && response.ok) {
+                 const stats = await response.json();
+                 // Limpiar cualquier barra de progreso existente
+                 const existingProgress = document.querySelector('.progress-section');
+                 if (existingProgress) {
+                     existingProgress.remove();
+                 }
+                 this.displayGeneralStats(stats);
+             }
+         } catch (error) {
+             console.error('Error loading general stats:', error);
+         }
+     }
+ 
+     displayGeneralStats(stats) {
+         const statsContainer = document.getElementById('general-stats');
+         statsContainer.innerHTML = `
+             <div class="stat-card">
+                 <div class="stat-number">${stats.total_users}</div>
+                 <div class="stat-label">Usuarios</div>

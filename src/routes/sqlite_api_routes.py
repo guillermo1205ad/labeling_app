@@ -1,11 +1,14 @@
 """
 Rutas API para la aplicación de anotación colaborativa con SQLite con JWT Auth
 """
-from flask import Blueprint, request, jsonify
+from flask import Blueprint, request, jsonify, Response, session, current_app
 from services.database_service import DatabaseService
-from services.jwt_service import jwt_required, admin_required, jwt_service
+from services.jwt_service import jwt_required, admin_required, jwt_service, login_required
 from services.security_utils import rate_limit, validate_json_input, SecurityUtils
-import time
+import io
+import csv
+import json
+import logging
 
 # Blueprint para las rutas de la aplicación SQLite
 sqlite_api_bp = Blueprint('sqlite_api', __name__, url_prefix='/api/v2')
@@ -16,7 +19,9 @@ db_service = DatabaseService()
 # Instancia de utilidades de seguridad
 security = SecurityUtils()
 
+# --------------------
 # Rutas de autenticación
+# --------------------
 @sqlite_api_bp.route('/login', methods=['POST'])
 def login():
     """Autenticación de usuario"""
@@ -38,12 +43,14 @@ def login():
     else:
         return jsonify({'error': 'Invalid credentials'}), 401
 
+
 @sqlite_api_bp.route('/logout', methods=['POST'])
 @login_required
 def logout():
     """Cerrar sesión"""
     session.clear()
     return jsonify({'success': True})
+
 
 @sqlite_api_bp.route('/me', methods=['GET'])
 @login_required
@@ -58,13 +65,15 @@ def get_current_user():
         })
     return jsonify({'error': 'User not found'}), 404
 
+
+# --------------------
 # Rutas para tareas (anotaciones)
+# --------------------
 @sqlite_api_bp.route('/task/next', methods=['GET'])
 @login_required
 def get_next_task():
     """Obtiene la siguiente tarea pendiente para el usuario actual"""
     user_id = session['user_id']
-    
     task_data = db_service.get_next_pending_task(user_id)
     
     if task_data:
@@ -78,6 +87,7 @@ def get_next_task():
         })
     else:
         return jsonify({'message': 'No pending tasks available'}), 204
+
 
 @sqlite_api_bp.route('/task/history', methods=['GET'])
 @login_required
@@ -100,6 +110,7 @@ def get_task_history():
         } for annotation, image in history]
     })
 
+
 @sqlite_api_bp.route('/task/pending-preview', methods=['GET'])
 @login_required
 def get_pending_preview():
@@ -116,12 +127,12 @@ def get_pending_preview():
         } for annotation, image in pending_tasks]
     })
 
+
 @sqlite_api_bp.route('/task/load/<int:annotation_id>', methods=['GET'])
 @login_required
 def load_specific_task(annotation_id):
     """Carga una tarea específica por annotation_id"""
     user_id = session['user_id']
-    
     task_data = db_service.get_specific_task(annotation_id, user_id)
     
     if task_data:
@@ -137,6 +148,7 @@ def load_specific_task(annotation_id):
     else:
         return jsonify({'error': 'Task not found or access denied'}), 404
 
+
 @sqlite_api_bp.route('/annotations/<int:annotation_id>', methods=['PUT'])
 @login_required
 def update_annotation(annotation_id):
@@ -150,24 +162,17 @@ def update_annotation(annotation_id):
     status = data['status']
     corrected_text = data.get('corrected_text')
     
-    # Validar estado
-    valid_statuses = ['pending', 'corrected', 'approved', 'discarded']
+    valid_statuses = ['pending', 'corrected', 'approved']
     if status not in valid_statuses:
         return jsonify({'error': f'Invalid status. Must be one of: {valid_statuses}'}), 400
     
-    # Para mantener compatibilidad, mapear 'approved' al comportamiento correcto
-    if status == 'approved' and not corrected_text:
-        # Si se aprueba sin texto corregido, obtener el texto original
-        # Esto se maneja ahora en el servicio de base de datos
-        pass
-    
-    # Actualizar anotación
     success = db_service.update_annotation(annotation_id, user_id, status, corrected_text)
     
     if success:
         return jsonify({'success': True, 'message': 'Annotation updated successfully'})
     else:
         return jsonify({'error': 'Annotation not found or permission denied'}), 404
+
 
 @sqlite_api_bp.route('/annotations/<int:annotation_id>', methods=['GET'])
 @login_required
@@ -176,7 +181,6 @@ def get_annotation(annotation_id):
     user_id = session['user_id']
     user = db_service.get_user_by_id(user_id)
     
-    # Los admins pueden ver cualquier anotación, los usuarios solo las suyas
     if user.role == 'admin':
         annotation = db_service.get_annotation_by_id(annotation_id)
     else:
@@ -187,7 +191,10 @@ def get_annotation(annotation_id):
     else:
         return jsonify({'error': 'Annotation not found'}), 404
 
+
+# --------------------
 # Rutas de administración
+# --------------------
 @sqlite_api_bp.route('/admin/assignments', methods=['POST'])
 @admin_required
 def create_assignments():
@@ -197,25 +204,15 @@ def create_assignments():
     if not data or 'user_ids' not in data or 'image_ids' not in data:
         return jsonify({'error': 'user_ids and image_ids are required'}), 400
     
-    user_ids = data['user_ids']
-    image_ids = data['image_ids']
-    
-    if not isinstance(user_ids, list) or not isinstance(image_ids, list):
-        return jsonify({'error': 'user_ids and image_ids must be arrays'}), 400
-    
-    assignments_created = db_service.assign_tasks(user_ids, image_ids)
-    
-    return jsonify({
-        'success': True,
-        'assignments_created': assignments_created
-    })
+    assignments_created = db_service.assign_tasks(data['user_ids'], data['image_ids'])
+    return jsonify({'success': True, 'assignments_created': assignments_created})
+
 
 @sqlite_api_bp.route('/admin/assignments/auto', methods=['POST'])
 @admin_required
 def create_auto_assignments():
     """Asigna automáticamente N imágenes random a un usuario"""
     data = request.get_json()
-    
     if not data or 'user_id' not in data or 'count' not in data:
         return jsonify({'error': 'user_id and count are required'}), 400
     
@@ -223,159 +220,175 @@ def create_auto_assignments():
     count = data['count']
     priority_unannotated = data.get('priority_unannotated', True)
     
-    if not isinstance(count, int) or count <= 0:
-        return jsonify({'error': 'count must be a positive integer'}), 400
-    
-    try:
-        assignments_created = db_service.assign_random_tasks(user_id, count, priority_unannotated)
-        
-        return jsonify({
-            'success': True,
-            'assignments_created': assignments_created,
-            'message': f'Se asignaron {assignments_created} tareas al usuario'
-        })
-    except Exception as e:
-        return jsonify({'error': str(e)}), 500
+    assignments_created = db_service.assign_random_tasks(user_id, count, priority_unannotated)
+    return jsonify({
+        'success': True,
+        'assignments_created': assignments_created,
+        'message': f'Se asignaron {assignments_created} tareas al usuario'
+    })
+
 
 @sqlite_api_bp.route('/admin/images/<int:image_id>/annotations', methods=['GET'])
 @admin_required
 def get_image_annotations(image_id):
     """Obtiene todas las anotaciones de una imagen (solo admins)"""
     annotations = db_service.get_image_annotations(image_id)
-    
     return jsonify({
         'image_id': image_id,
         'annotations': [annotation.to_dict() for annotation in annotations]
     })
+
 
 @sqlite_api_bp.route('/admin/images', methods=['GET'])
 @admin_required
 def get_all_images():
     """Obtiene todas las imágenes (solo admins)"""
     images = db_service.get_all_images()
-    
-    return jsonify({
-        'images': [image.to_dict() for image in images]
-    })
+    return jsonify({'images': [image.to_dict() for image in images]})
+
 
 @sqlite_api_bp.route('/admin/users', methods=['GET'])
 @admin_required
 def get_all_users():
     """Obtiene todos los usuarios (solo admins)"""
     users = db_service.get_all_users()
-    
-    return jsonify({
-        'users': [user.to_dict() for user in users]
-    })
+    return jsonify({'users': [user.to_dict() for user in users]})
+
 
 @sqlite_api_bp.route('/admin/users', methods=['POST'])
 @admin_required
 def create_user():
     """Crea un nuevo usuario (solo admins)"""
     data = request.get_json()
-    
     if not data or 'username' not in data or 'password' not in data:
         return jsonify({'error': 'username and password are required'}), 400
     
-    username = data['username']
-    password = data['password']
-    role = data.get('role', 'annotator')
-    
-    user = db_service.create_user(username, password, role)
-    
+    user = db_service.create_user(data['username'], data['password'], data.get('role', 'annotator'))
     if user:
-        return jsonify({
-            'success': True,
-            'user': user.to_dict()
-        }), 201
+        return jsonify({'success': True, 'user': user.to_dict()}), 201
     else:
         return jsonify({'error': 'Username already exists'}), 409
+
 
 @sqlite_api_bp.route('/admin/images', methods=['POST'])
 @admin_required
 def create_image():
     """Crea una nueva imagen (solo admins)"""
     data = request.get_json()
-    
     if not data or 'image_path' not in data or 'initial_ocr_text' not in data:
         return jsonify({'error': 'image_path and initial_ocr_text are required'}), 400
     
-    image_path = data['image_path']
-    initial_ocr_text = data['initial_ocr_text']
-    
-    image = db_service.create_image(image_path, initial_ocr_text)
-    
+    image = db_service.create_image(data['image_path'], data['initial_ocr_text'])
     if image:
-        return jsonify({
-            'success': True,
-            'image': image.to_dict()
-        }), 201
+        return jsonify({'success': True, 'image': image.to_dict()}), 201
     else:
         return jsonify({'error': 'Failed to create image'}), 500
 
-@sqlite_api_bp.route('/admin/recent-activity', methods=['GET'])
-@admin_required
-def get_recent_activity():
-    """Obtiene la actividad reciente de usuarios (solo admins)"""
-    try:
-        limit = request.args.get('limit', 6, type=int)
-        activity = db_service.get_recent_user_activity(limit)
-        return jsonify({'activity': activity})
-    except Exception as e:
-        return jsonify({'error': str(e)}), 500
 
+@sqlite_api_bp.route('/admin/export-dataset', methods=['GET'])
+@admin_required
+def export_dataset():
+    """
+    Exporta todas las imágenes con su anotación más reciente (caption y status) en un archivo CSV o JSON descargable.
+    Parámetros opcionales:
+    - format: 'csv' o 'json' (por defecto 'csv')
+    - status: filtra por estado de anotación
+    - user: filtra por usuario asignado
+    """
+    fmt = request.args.get('format', 'csv').lower()
+    status_filter = request.args.get('status')
+    user_filter = request.args.get('user')
+
+    try:
+        rows = db_service.export_dataset_filtered(status=status_filter, user=user_filter)
+    except Exception as e:
+        current_app.logger.error(f"Error exporting dataset: {e}")
+        return jsonify({'error': 'Failed to export dataset'}), 500
+
+    if fmt == 'json':
+        try:
+            json_data = json.dumps(rows)
+            return Response(
+                json_data,
+                mimetype="application/json",
+                headers={"Content-Disposition": "attachment;filename=dataset_export.json"}
+            )
+        except Exception as e:
+            current_app.logger.error(f"Error generating JSON export: {e}")
+            return jsonify({'error': 'Failed to generate JSON export'}), 500
+    else:
+        try:
+            output = io.StringIO()
+            writer = csv.DictWriter(output, fieldnames=['path', 'caption', 'status'])
+            writer.writeheader()
+            writer.writerows(rows)
+            csv_data = output.getvalue()
+            output.close()
+            return Response(
+                csv_data,
+                mimetype="text/csv",
+                headers={"Content-Disposition": "attachment;filename=dataset_export.csv"}
+            )
+        except Exception as e:
+            current_app.logger.error(f"Error generating CSV export: {e}")
+            return jsonify({'error': 'Failed to generate CSV export'}), 500
+
+
+# --------------------
 # Rutas de estadísticas
+# --------------------
 @sqlite_api_bp.route('/admin/stats', methods=['GET'])
 @admin_required
 def get_general_stats():
-    """Obtiene estadísticas generales del sistema (solo admins)"""
     stats = db_service.get_general_stats()
     return jsonify(stats)
+
 
 @sqlite_api_bp.route('/stats', methods=['GET'])
 @login_required
 def get_user_stats():
-    """Obtiene estadísticas del usuario actual"""
     user_id = session['user_id']
     stats = db_service.get_user_stats(user_id)
     return jsonify(stats)
 
-# Endpoint para análisis de rendimiento (solo para desarrollo)
+
+# --------------------
+# Endpoint para análisis de rendimiento (solo desarrollo)
+# --------------------
 @sqlite_api_bp.route('/dev/performance', methods=['GET'])
 @login_required
 def analyze_performance():
-    """Analiza el rendimiento de consultas críticas (solo desarrollo)"""
-    import time
     from flask import current_app
+    import time
     
-    # Solo permitir en modo debug
     if not current_app.debug:
         return jsonify({'error': 'Not available in production'}), 403
     
     user_id = session['user_id']
     results = {}
     
-    # Timing para get_user_stats
     start = time.time()
-    stats = db_service.get_user_stats(user_id)
+    db_service.get_user_stats(user_id)
     results['get_user_stats_ms'] = round((time.time() - start) * 1000, 2)
     
-    # Timing para get_general_stats
     start = time.time()
-    general_stats = db_service.get_general_stats()
+    db_service.get_general_stats()
     results['get_general_stats_ms'] = round((time.time() - start) * 1000, 2)
     
-    # Timing para get_recent_user_activity
     start = time.time()
-    activity = db_service.get_recent_user_activity(6)
+    db_service.get_recent_user_activity(6)
     results['get_recent_user_activity_ms'] = round((time.time() - start) * 1000, 2)
     
     return jsonify(results)
 
+
+# --------------------
 # Manejo de errores
+# --------------------
 @sqlite_api_bp.errorhandler(404)
 def not_found(error):
     return jsonify({'error': 'Endpoint not found'}), 404
+
 
 @sqlite_api_bp.errorhandler(500)
 def internal_error(error):

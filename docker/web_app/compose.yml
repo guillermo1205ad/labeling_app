@@ -1,19 +1,56 @@
+version: "3.8"
+
 services:
-  web_app:
-    container_name: web_app
-    command: ./run_app.sh
+  labeling_app:
+    container_name: labeling_app
+    command: /app/run_app.sh
     build:
       context: .
-    image: web_app
+    image: labeling_app
+    restart: always
     env_file:
-    - ./../../envs/web_app.env
+      - ./../../envs/web_app.env
     environment:
-    - XDG_RUNTIME_DIR=/tmp
-    - ANONYMIZED_TELEMETRY=FALSE
+      - XDG_RUNTIME_DIR=/tmp
+      - ANONYMIZED_TELEMETRY=FALSE
+      - ADMIN_USERNAME=admin
+      - ADMIN_PASSWORD=Isabella2019@
     volumes:
-    - ./../../src:/app
+      - ./../../src:/app
+      - ./../../src/logs:/app/logs   # logs persistentes
     ports:
-    - "8080:8080"
+      - "10080:8080"   # acceso web
     depends_on:
-      postgres:
+      labeling_db:
         condition: service_healthy
+
+  labeling_sync:
+    container_name: labeling_sync
+    build:
+      context: .
+    image: labeling_app
+    command: python -u scripts/sync_images_watchdog.py
+    env_file:
+      - ./../../envs/web_app.env
+    environment:
+      - PYTHONUNBUFFERED=1
+      - PYTHONPATH=/app
+      - WATCH_DIR=/app/data/words_cropped_raw
+      - RELATIVE_PREFIX=data/words_cropped_raw
+      - RESCAN_INTERVAL_SECONDS=600   # rescan completo cada 10 min
+      - STARTUP_BACKOFF_SECONDS=2     # backoff al esperar la DB
+      - ADMIN_USERNAME=admin
+      - ADMIN_PASSWORD=Isabella2019@
+    volumes:
+      - ./../../src:/app
+      - ./../../src/logs:/app/logs
+    depends_on:
+      labeling_db:
+        condition: service_healthy
+    restart: always
+    healthcheck:
+      test: ["CMD-SHELL", "python - <<'PY'\nimport os,sys; p=os.environ.get('WATCH_DIR','/app/data/words_cropped_raw'); import pathlib; import sqlalchemy as sa; from sqlalchemy import text\ntry:\n  assert pathlib.Path(p).exists(), f'no existe {p}'\n  eng=sa.create_engine(os.environ['DATABASE_URL']);\n  with eng.connect() as c:\n    c.execute(text('SELECT 1'))\n  sys.exit(0)\nexcept Exception as e:\n  print('ERR',e)\n  sys.exit(1)\nPY"]
+      interval: 30s
+      timeout: 5s
+      retries: 10
+      start_period: 30s

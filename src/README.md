@@ -30,6 +30,9 @@ Una aplicación web Flask moderna para revisar y corregir transcripciones OCR de
 - **Manejo robusto de errores** e imágenes faltantes
 - **Carga incremental** y optimizada de datos
 - **Indexación de base de datos** para consultas rápidas
+- **Exportación del dataset** en CSV o JSON para respaldos y análisis
+- **Filtros avanzados** para exportar datos por estado y usuario
+- **Descarga directa** desde el panel de administración
 
 ## 🖼️ Screenshots
 
@@ -111,6 +114,8 @@ python app_sqlite.py
 - **Asignación automática** de N imágenes aleatorias a usuarios
 - **Monitoreo en tiempo real** del progreso del proyecto
 - **Vista general** de imágenes completadas vs. pendientes
+- **Exportación directa del dataset** desde el panel admin
+- **Filtros personalizados** para exportar por estado y usuario
 
 #### 🔄 Modo Dual
 - **"Ir a Anotar"** - Los admins pueden anotar como usuarios regulares
@@ -174,10 +179,18 @@ Labeling_app/
 - `POST /api/v2/admin/users` - Crear usuario
 - `POST /api/v2/admin/assignments/auto` - Asignación automática
 - `GET /api/v2/admin/stats` - Estadísticas globales
+- `GET /api/v2/admin/export/dataset.<csv|json>?status=corrected,approved&user=<user_id>` - Exportar dataset completo con filtros
 
 ### Utilidades
 - `GET /api/v2/stats` - Estadísticas del usuario
 - `GET /images/<filename>` - Servir imágenes
+
+### Exportar dataset
+- Disponible solo para administradores autenticados.
+- Parámetro opcional `status` para filtrar estados (por defecto `corrected,approved`).
+- Parámetro opcional `user` para filtrar por usuario.
+- Ejemplo CSV: `GET /api/v2/admin/export/dataset.csv?status=corrected,approved&user=5`
+- Ejemplo JSON: `GET /api/v2/admin/export/dataset.json`
 
 ## 🤝 Contribuir
 
@@ -189,7 +202,7 @@ Labeling_app/
 
 ## 📈 Roadmap
 
-- [ ] **Exportación de datos** en múltiples formatos
+- [x] **Exportación de datos** en múltiples formatos
 - [ ] **Importación masiva** de imágenes y transcripciones
 - [ ] **Métricas avanzadas** con gráficos
 - [ ] **Notificaciones en tiempo real**

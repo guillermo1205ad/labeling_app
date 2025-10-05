@@ -26,5 +26,4 @@ echo "  Entorno: $FLASK_ENV"
 
 # Ejecutar con Gunicorn usando archivo de configuración
 echo "Iniciando servidor WSGI con Gunicorn..."
-exec gunicorn --config gunicorn.conf.py wsgi:app
-
+exec gunicorn -c /app/gunicorn.conf.py wsgi:app

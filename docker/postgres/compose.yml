@@ -1,12 +1,11 @@
 services:
-  postgres:
-    container_name: db
+  labeling_db:
     image: postgres:15
     restart: always
     env_file:
       - ./../../envs/postgres.env
     ports:
-      - "6543:5432"
+      - "6544:5432"   # 👈 cambiado de 6543 → 6544
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -14,5 +13,6 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
+
 volumes:
   pgdata:

@@ -36,7 +36,7 @@ class Config:
     LOG_BACKUP_COUNT: int = 5
 
     # DB Configuración
-    DATABASE_URL: str = "sqlite:///labeling_app.db"
+    DATABASE_URL: str = "postgresql://labeling_user:labeling_pass123@postgres:5432/labeling_db"
 
     @classmethod
     def from_env(cls):

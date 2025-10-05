@@ -109,7 +109,7 @@ class DatabaseService:
         try:
             annotations = session.query(Annotation).join(Image).filter(
                 Annotation.user_id == user_id,
-                Annotation.status.in_(['corrected', 'approved', 'discarded'])
+                Annotation.status.in_(['corrected', 'approved'])
             ).order_by(Annotation.updated_at.desc()).limit(limit).all()
             
             # Crear instancias desvinculadas
@@ -200,6 +200,9 @@ class DatabaseService:
         """Actualiza una anotación"""
         session = self.get_session()
         try:
+            # Validar el estado permitido
+            if status not in ['pending', 'approved', 'corrected']:
+                return False
             annotation = session.query(Annotation).filter_by(
                 id=annotation_id,
                 user_id=user_id
@@ -464,8 +467,7 @@ class DatabaseService:
                 func.count(Annotation.id).label('total'),
                 func.sum(case((Annotation.status == 'pending', 1), else_=0)).label('pending'),
                 func.sum(case((Annotation.status == 'corrected', 1), else_=0)).label('corrected'),
-                func.sum(case((Annotation.status == 'approved', 1), else_=0)).label('approved'),
-                func.sum(case((Annotation.status == 'discarded', 1), else_=0)).label('discarded')
+                func.sum(case((Annotation.status == 'approved', 1), else_=0)).label('approved')
             ).filter(Annotation.user_id == user_id).first()
             
             stats = {
@@ -473,7 +475,6 @@ class DatabaseService:
                 'pending': result.pending or 0,
                 'corrected': result.corrected or 0,
                 'approved': result.approved or 0,
-                'discarded': result.discarded or 0,
             }
             return stats
         finally:
@@ -496,9 +497,9 @@ class DatabaseService:
                 # Tareas pendientes (solo usuarios no-admin)
                 func.sum(case((and_(Annotation.status == 'pending', User.role != 'admin'), 1), else_=0)).label('pending_tasks'),
                 # Tareas completadas (solo usuarios no-admin)
-                func.sum(case((and_(Annotation.status.in_(['corrected', 'approved', 'discarded']), User.role != 'admin'), 1), else_=0)).label('completed_tasks'),
+                func.sum(case((and_(Annotation.status.in_(['corrected', 'approved']), User.role != 'admin'), 1), else_=0)).label('completed_tasks'),
                 # Imágenes únicas con anotaciones completadas (todos los usuarios para progreso)
-                func.count(distinct(case((Annotation.status.in_(['corrected', 'approved', 'discarded']), Annotation.image_id)))).label('annotated_images_for_progress')
+                func.count(distinct(case((Annotation.status.in_(['corrected', 'approved']), Annotation.image_id)))).label('annotated_images_for_progress')
             ).join(User, Annotation.user_id == User.id).first()
             
             total_annotations = annotation_stats.total_annotations or 0
@@ -536,7 +537,7 @@ class DatabaseService:
                 Annotation.user_id,
                 func.max(Annotation.updated_at).label('last_activity')
             ).filter(
-                Annotation.status.in_(['corrected', 'approved', 'discarded'])
+                Annotation.status.in_(['corrected', 'approved'])
             ).group_by(Annotation.user_id).subquery()
             
             # Query principal que obtiene estadísticas completas pero ordena por actividad real
@@ -547,7 +548,7 @@ class DatabaseService:
                 func.count(Annotation.id).label('total_assigned'),
                 func.sum(
                     case(
-                        (Annotation.status.in_(['corrected', 'approved', 'discarded']), 1),
+                        (Annotation.status.in_(['corrected', 'approved']), 1),
                         else_=0
                     )
                 ).label('completed'),
@@ -562,13 +563,7 @@ class DatabaseService:
                         (Annotation.status == 'corrected', 1),
                         else_=0
                     )
-                ).label('corrected'),
-                func.sum(
-                    case(
-                        (Annotation.status == 'discarded', 1),
-                        else_=0
-                    )
-                ).label('discarded')
+                ).label('corrected')
             ).join(
                 Annotation, User.id == Annotation.user_id
             ).join(
@@ -585,16 +580,14 @@ class DatabaseService:
             
             # Formatear los resultados
             activity_list = []
-            for user_id, username, last_activity, total_assigned, completed, approved, corrected, discarded in user_activity:
+            for user_id, username, last_activity, total_assigned, completed, approved, corrected in user_activity:
                 # Calcular porcentajes
                 approved = approved or 0
                 corrected = corrected or 0
-                discarded = discarded or 0
                 completed = completed or 0
                 
                 approved_pct = round((approved / completed * 100), 1) if completed > 0 else 0
                 corrected_pct = round((corrected / completed * 100), 1) if completed > 0 else 0
-                discarded_pct = round((discarded / completed * 100), 1) if completed > 0 else 0
                 
                 activity_list.append({
                     'user_id': user_id,
@@ -605,9 +598,7 @@ class DatabaseService:
                     'approved': approved,
                     'approved_pct': approved_pct,
                     'corrected': corrected,
-                    'corrected_pct': corrected_pct,
-                    'discarded': discarded,
-                    'discarded_pct': discarded_pct
+                    'corrected_pct': corrected_pct
                 })
             
             return activity_list
@@ -629,12 +620,11 @@ class DatabaseService:
                 func.count(Annotation.id).label('total_annotations'),
                 func.sum(case((Annotation.status == 'pending', 1), else_=0)).label('pending'),
                 func.sum(case((Annotation.status == 'corrected', 1), else_=0)).label('corrected'),
-                func.sum(case((Annotation.status == 'approved', 1), else_=0)).label('approved'),
-                func.sum(case((Annotation.status == 'discarded', 1), else_=0)).label('discarded')
+                func.sum(case((Annotation.status == 'approved', 1), else_=0)).label('approved')
             ).outerjoin(Annotation).group_by(Image.id).all()
             
             result = []
-            for image, total_annotations, pending, corrected, approved, discarded in images_query:
+            for image, total_annotations, pending, corrected, approved in images_query:
                 result.append({
                     'id': image.id,
                     'image_path': image.image_path,
@@ -642,8 +632,7 @@ class DatabaseService:
                     'total_annotations': total_annotations or 0,
                     'pending': pending or 0,
                     'corrected': corrected or 0,
-                    'approved': approved or 0,
-                    'discarded': discarded or 0
+                    'approved': approved or 0
                 })
             
             return result
@@ -662,7 +651,7 @@ class DatabaseService:
                 User.username,
                 User.role,
                 func.count(Annotation.id).label('total_assigned'),
-                func.sum(case((Annotation.status.in_(['corrected', 'approved', 'discarded']), 1), else_=0)).label('completed'),
+                func.sum(case((Annotation.status.in_(['corrected', 'approved']), 1), else_=0)).label('completed'),
                 func.sum(case((Annotation.status == 'pending', 1), else_=0)).label('pending')
             ).outerjoin(Annotation, User.id == Annotation.user_id)\
              .group_by(User.id, User.username, User.role)\
@@ -736,13 +725,17 @@ class DatabaseService:
         """Elimina todas las anotaciones de un usuario por estado(s)"""
         session = self.get_session()
         try:
+            allowed_statuses = ['pending', 'approved', 'corrected']
+            filtered_statuses = [s for s in statuses if s in allowed_statuses]
+            if not filtered_statuses:
+                return 0
             deleted_count = session.query(Annotation).filter(
                 Annotation.user_id == user_id,
-                Annotation.status.in_(statuses)
+                Annotation.status.in_(filtered_statuses)
             ).delete(synchronize_session=False)
             
             session.commit()
-            logger.info(f"Eliminadas {deleted_count} anotaciones del usuario {user_id} con estados {statuses}")
+            logger.info(f"Eliminadas {deleted_count} anotaciones del usuario {user_id} con estados {filtered_statuses}")
             return deleted_count
         except Exception as e:
             session.rollback()
@@ -790,7 +783,7 @@ class DatabaseService:
             if include_pending:
                 statuses_to_transfer.append('pending')
             if include_reviewed:
-                statuses_to_transfer.extend(['corrected', 'approved', 'discarded'])
+                statuses_to_transfer.extend(['corrected', 'approved'])
             
             if not statuses_to_transfer:
                 return {'success': False, 'error': 'No se especificaron estados para transferir'}
@@ -1030,7 +1023,7 @@ class DatabaseService:
             user_annotations = session.query(Annotation).filter(
                 and_(
                     Annotation.user_id == user_id,
-                    Annotation.status.in_(['corrected', 'approved', 'discarded']),
+                    Annotation.status.in_(['corrected', 'approved']),
                     Annotation.corrected_text.isnot(None)
                 )
             ).subquery()
@@ -1038,7 +1031,7 @@ class DatabaseService:
             admin_annotations = session.query(Annotation).filter(
                 and_(
                     Annotation.user_id == admin.id,
-                    Annotation.status.in_(['corrected', 'approved', 'discarded']),
+                    Annotation.status.in_(['corrected', 'approved']),
                     Annotation.corrected_text.isnot(None)
                 )
             ).subquery()
@@ -1101,7 +1094,7 @@ class DatabaseService:
             ).filter(
                 and_(
                     Annotation.user_id != admin.id,
-                    Annotation.status.in_(['corrected', 'approved', 'discarded'])                    
+                    Annotation.status.in_(['corrected', 'approved'])                    
                 )
             ).subquery()
             
@@ -1112,7 +1105,7 @@ class DatabaseService:
             ).filter(
                 and_(
                     Annotation.user_id == admin.id,
-                    Annotation.status.in_(['corrected', 'approved', 'discarded'])
+                    Annotation.status.in_(['corrected', 'approved'])
                 )
             ).subquery()
             
@@ -1163,5 +1156,129 @@ class DatabaseService:
         except Exception as e:
             logger.error(f"Error calculando agreement stats: {e}")
             return {}
+        finally:
+            session.close()
+
+
+    def export_dataset(
+        self,
+        format: str = "csv",
+        status: Optional[str] = None,
+        user_id: Optional[int] = None,
+        filename: str = "dataset"
+    ):
+        """
+        Exporta el dataset con soporte de filtros avanzados y formatos CSV o JSON.
+        Parámetros:
+            format: 'csv' o 'json'
+            status: filtra por estado de anotación ('pending', 'approved', 'corrected', etc)
+            user_id: filtra por usuario específico
+            filename: nombre base del archivo exportado (sin extensión)
+        Retorna:
+            Flask Response con el archivo descargable.
+        """
+        session = self.get_session()
+        try:
+            from sqlalchemy import func, and_
+            import io, csv, json
+            from flask import Response
+
+            logger.info(f"Exportando dataset: format={format}, status={status}, user_id={user_id}, filename={filename}")
+
+            # Subconsulta: última anotación por imagen y usuario (si user_id se especifica)
+            subq_cols = [Annotation.image_id, func.max(Annotation.updated_at).label("last_update")]
+            if user_id:
+                subq_cols.insert(1, Annotation.user_id)
+                group_by_cols = [Annotation.image_id, Annotation.user_id]
+            else:
+                group_by_cols = [Annotation.image_id]
+            subq = session.query(*subq_cols).group_by(*group_by_cols).subquery()
+
+            # Construir query principal
+            query_cols = [
+                Image.image_path.label("path"),
+                func.coalesce(Annotation.corrected_text, Image.initial_ocr_text, "").label("caption"),
+                func.coalesce(Annotation.status, "").label("status"),
+                Annotation.user_id.label("user_id")
+            ]
+            join_condition = [Image.id == Annotation.image_id]
+            if user_id:
+                join_condition.append(Annotation.user_id == user_id)
+            query = session.query(*query_cols).outerjoin(
+                Annotation, and_(*join_condition)
+            )
+            # Outerjoin con subq para obtener solo la última anotación relevante
+            if user_id:
+                subq_join = and_(
+                    Annotation.image_id == subq.c.image_id,
+                    Annotation.user_id == subq.c.user_id,
+                    Annotation.updated_at == subq.c.last_update
+                )
+            else:
+                subq_join = and_(
+                    Annotation.image_id == subq.c.image_id,
+                    Annotation.updated_at == subq.c.last_update
+                )
+            query = query.outerjoin(subq, subq_join)
+
+            # Filtros por estado
+            if status:
+                query = query.filter(Annotation.status == status)
+            # Filtro por usuario ya aplicado en join_condition
+
+            query = query.order_by(Image.image_path)
+            results = query.all()
+
+            # Elegir formato de salida
+            if format == "csv":
+                output = io.StringIO()
+                writer = csv.writer(output)
+                writer.writerow(["path", "caption", "status", "user_id"])
+                for path, caption, status_val, user_id_val in results:
+                    # Si no existe anotación asociada, se marca explícitamente como "unassigned"
+                    if status_val is None or status_val.strip() == "":
+                        status_clean = "unassigned"
+                    else:
+                        status_clean = status_val.strip().lower()
+                    # user_id vacío si no hay anotación
+                    user_id_clean = user_id_val if user_id_val is not None else ""
+                    writer.writerow([path, caption or "", status_clean, user_id_clean])
+                output.seek(0)
+                response = Response(
+                    output.getvalue(),
+                    mimetype="text/csv",
+                    headers={"Content-Disposition": f"attachment; filename={filename}.csv"}
+                )
+                logger.info("Exportación CSV completada.")
+                return response
+            elif format == "json":
+                data = []
+                for path, caption, status_val, user_id_val in results:
+                    if status_val is None or status_val.strip() == "":
+                        status_clean = "unassigned"
+                    else:
+                        status_clean = status_val.strip().lower()
+                    user_id_clean = user_id_val if user_id_val is not None else ""
+                    data.append({
+                        "path": path,
+                        "caption": caption or "",
+                        "status": status_clean,
+                        "user_id": user_id_clean
+                    })
+                response = Response(
+                    json.dumps(data, ensure_ascii=False, indent=2),
+                    mimetype="application/json",
+                    headers={"Content-Disposition": f"attachment; filename={filename}.json"}
+                )
+                logger.info("Exportación JSON completada.")
+                return response
+            else:
+                logger.error(f"Formato de exportación no soportado: {format}")
+                from flask import abort
+                return abort(400, description="Formato de exportación no soportado. Use 'csv' o 'json'.")
+        except Exception as e:
+            logger.error(f"Error exportando dataset: {e}")
+            from flask import abort
+            return abort(500, description=f"Error exportando dataset: {e}")
         finally:
             session.close()

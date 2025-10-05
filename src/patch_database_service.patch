@@ -1,0 +1,141 @@
+diff --git a/src/services/database_service.py b/src/services/database_service.py
+index 79caa596d36f7a5799375734cbbc1e7826b615f8..6e35ba938f7bb6bb596b0f5fe1af009346cfee63 100644
+--- a/src/services/database_service.py
++++ b/src/services/database_service.py
+@@ -1,31 +1,31 @@
+ """
+ Servicio de base de datos para la aplicación de anotación colaborativa
+ """
+ import logging
+ from datetime import datetime, timezone
+-from typing import List, Optional, Tuple
++from typing import List, Optional, Tuple, Dict, Any
+ from sqlalchemy.orm import Session
+ from models.database import DatabaseManager, User, Image, Annotation
+ import os
+ from config import Config
+ # Configurar logger para este módulo
+ logger = logging.getLogger(__name__)
+ 
+ class DatabaseService:
+     """Servicio para operaciones de base de datos"""
+     
+     def __init__(self, database_url=None):
+         config = Config.from_env()
+         if database_url is None:
+             database_url = config.DATABASE_URL
+         self.db_manager = DatabaseManager(database_url)
+         logger.info(f"DatabaseService inicializado con URL: {database_url}")
+         
+     def get_session(self) -> Session:
+         """Obtiene una sesión de base de datos"""
+         return self.db_manager.get_session()
+     
+     # Métodos de autenticación
+     def authenticate_user(self, username: str, password: str) -> Optional[User]:
+         """Autentica un usuario"""
+         session = self.get_session()
+diff --git a/src/services/database_service.py b/src/services/database_service.py
+index 79caa596d36f7a5799375734cbbc1e7826b615f8..6e35ba938f7bb6bb596b0f5fe1af009346cfee63 100644
+--- a/src/services/database_service.py
++++ b/src/services/database_service.py
+@@ -410,51 +410,98 @@ class DatabaseService:
+     
+     def create_user(self, username: str, password: str, role: str = 'annotator') -> Optional[User]:
+         """Crea un nuevo usuario"""
+         session = self.get_session()
+         try:
+             # Verificar que no exista el usuario
+             existing = session.query(User).filter_by(username=username).first()
+             if existing:
+                 return None
+             
+             user = User(username=username, password=password, role=role)
+             session.add(user)
+             session.commit()
+             
+             # Crear una instancia desvinculada antes de cerrar la sesión
+             detached_user = User(username=user.username, password="", role=user.role)
+             detached_user.id = user.id
+             detached_user.password_hash = user.password_hash
+             
+             return detached_user
+         except Exception:
+             session.rollback()
+             return None
+         finally:
+             session.close()
+-    
++
++    def export_dataset(self, statuses: Optional[List[str]] = None, user_ids: Optional[List[int]] = None) -> List[Dict[str, Any]]:
++        """Exporta el dataset combinando imágenes, anotaciones y usuarios."""
++        session = self.get_session()
++        try:
++            if statuses:
++                statuses = [status.strip() for status in statuses if status]
++
++            query = session.query(
++                Annotation.id.label('annotation_id'),
++                Image.id.label('image_id'),
++                Image.image_path,
++                Image.initial_ocr_text,
++                Annotation.corrected_text,
++                Annotation.status,
++                Annotation.updated_at,
++                User.username.label('annotator')
++            ).join(
++                Image, Annotation.image_id == Image.id
++            ).join(
++                User, Annotation.user_id == User.id
++            )
++
++            if statuses:
++                query = query.filter(Annotation.status.in_(statuses))
++
++            if user_ids:
++                query = query.filter(Annotation.user_id.in_(user_ids))
++
++            results = query.order_by(Annotation.updated_at.desc(), Annotation.id.asc()).all()
++
++            dataset: List[Dict[str, Any]] = []
++            for row in results:
++                dataset.append({
++                    'annotation_id': row.annotation_id,
++                    'image_id': row.image_id,
++                    'image_path': row.image_path,
++                    'initial_ocr_text': row.initial_ocr_text,
++                    'corrected_text': row.corrected_text,
++                    'status': row.status,
++                    'annotator': row.annotator,
++                    'updated_at': row.updated_at.isoformat() if row.updated_at else None,
++                })
++
++            return dataset
++        finally:
++            session.close()
++
+     def create_image(self, image_path: str, initial_ocr_text: str) -> Optional[Image]:
+         """Crea una nueva imagen"""
+         session = self.get_session()
+         try:
+             image = Image(image_path=image_path, initial_ocr_text=initial_ocr_text)
+             session.add(image)
+             session.commit()
+             
+             # Crear una instancia desvinculada antes de cerrar la sesión
+             detached_image = Image(image_path=image.image_path, initial_ocr_text=image.initial_ocr_text)
+             detached_image.id = image.id
+             
+             return detached_image
+         except Exception:
+             session.rollback()
+             return None
+         finally:
+             session.close()
+     
+     # Métodos de estadísticas
+     def get_user_stats(self, user_id: int) -> dict:
+         """Obtiene estadísticas de un usuario - Optimizada con comparación admin"""
+         session = self.get_session()
+         try:
+             from sqlalchemy import func, case, and_, exists
