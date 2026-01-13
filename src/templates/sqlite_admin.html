@@ -751,7 +751,46 @@
                 <div id="auto-assignment-result" style="margin-top: 1rem;"></div>
             </div>
             
-            <hr style="margin: 2rem 0;">
+            
+            <!-- Clonar Asignaciones -->
+            <div class="assignment-section">
+                <h3>🔁 Clonar Asignaciones</h3>
+                <p style="margin: 0.25rem 0 1rem 0; color:#555;">
+                    Copia exactamente las imágenes asignadas a un usuario (source) y las asigna como <b>pendientes</b> a otros usuarios.
+                </p>
+
+                <div class="auto-assignment-form" style="grid-template-columns: 1fr 1fr 1fr auto;">
+                    <div class="form-group">
+                        <label for="clone-source-user-select">Usuario fuente:</label>
+                        <select id="clone-source-user-select">
+                            <option value="">Seleccionar usuario...</option>
+                        </select>
+                    </div>
+
+                    <div class="form-group">
+                        <label>Filtrar por estado (del source):</label>
+                        <label style="display:block;"><input type="checkbox" class="clone-status" value="pending" checked> pending</label>
+                        <label style="display:block;"><input type="checkbox" class="clone-status" value="corrected" checked> corrected</label>
+                        <label style="display:block;"><input type="checkbox" class="clone-status" value="approved" checked> approved</label>
+                        <label style="display:block;"><input type="checkbox" class="clone-status" value="discarded"> discarded</label>
+                    </div>
+
+                    <div class="form-group">
+                        <label>Usuarios destino:</label>
+                        <div id="clone-target-users" class="user-list" style="max-height: 140px;">
+                            <!-- Cargado dinámicamente -->
+                        </div>
+                    </div>
+
+                    <button class="btn btn-success" onclick="cloneAssignments()">
+                        🔁 Clonar
+                    </button>
+                </div>
+
+                <div id="clone-assignment-result" style="margin-top: 1rem;"></div>
+            </div>
+
+<hr style="margin: 2rem 0;">
             
             <!-- Asignación Manual (existente) -->
             <div class="assignment-section">

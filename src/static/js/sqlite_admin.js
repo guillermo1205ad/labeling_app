@@ -274,20 +274,39 @@ class AdminPanel {
         const container = document.getElementById('assignment-users');
         // Filtrar solo anotadores para asignaciones
         const annotators = users.filter(user => user.role === 'annotator');
-        
+
         container.innerHTML = annotators.map(user => `
             <div class="checkbox-item">
                 <input type="checkbox" id="user-${user.id}" value="${user.id}">
                 <label for="user-${user.id}">${user.username} (${user.total_assigned} asignadas, ${user.completed} completadas)</label>
             </div>
         `).join('');
-        
+
         // También popular el select de asignación automática
         const autoSelect = document.getElementById('auto-user-select');
         autoSelect.innerHTML = '<option value="">Seleccionar usuario...</option>' +
             annotators.map(user => `
                 <option value="${user.id}">${user.username} (${user.total_assigned} asignadas, ${user.completed} completadas)</option>
             `).join('');
+
+        // ====== NUEVO: popular clonación (si existe en el template) ======
+        const cloneSource = document.getElementById('clone-source-user-select');
+        if (cloneSource) {
+            cloneSource.innerHTML = '<option value="">Seleccionar usuario...</option>' +
+                annotators.map(user => `
+                    <option value="${user.id}">${user.username} (${user.total_assigned} asignadas)</option>
+                `).join('');
+        }
+
+        const cloneTargets = document.getElementById('clone-target-users');
+        if (cloneTargets) {
+            cloneTargets.innerHTML = annotators.map(user => `
+                <div class="checkbox-item">
+                    <input type="checkbox" id="clone-target-${user.id}" value="${user.id}">
+                    <label for="clone-target-${user.id}">${user.username}</label>
+                </div>
+            `).join('');
+        }
     }
 
     async loadImages() {
@@ -477,6 +496,101 @@ class AdminPanel {
             `;
         }
     }
+
+    async cloneAssignments() {
+        const sourceId = parseInt(document.getElementById('clone-source-user-select')?.value || '');
+        const targetIds = Array.from(document.querySelectorAll('#clone-target-users input:checked'))
+            .map(x => parseInt(x.value));
+
+        const statuses = Array.from(document.querySelectorAll('.clone-status:checked'))
+            .map(x => x.value);
+
+        if (!sourceId) {
+            alert('Selecciona un usuario fuente');
+            return;
+        }
+        if (targetIds.length === 0) {
+            alert('Selecciona al menos un usuario destino');
+            return;
+        }
+
+        // Evitar que source sea target (para evitar confusiones)
+        const filteredTargets = targetIds.filter(id => id !== sourceId);
+        if (filteredTargets.length === 0) {
+            alert('El usuario fuente no puede ser el único destino');
+            return;
+        }
+
+        if (!statuses || statuses.length === 0) {
+            alert('Selecciona al menos un status para filtrar');
+            return;
+        }
+
+        const resultDiv = document.getElementById('clone-assignment-result');
+        if (resultDiv) {
+            resultDiv.innerHTML = `<div class="message">⏳ Clonando asignaciones...</div>`;
+        }
+
+        try {
+            const response = await this.makeRequest('/api/v2/admin/assignments/clone', {
+                method: 'POST',
+                body: JSON.stringify({
+                    source_user_id: sourceId,
+                    target_user_ids: filteredTargets,
+                    statuses: statuses,
+                    set_status: 'pending'
+                })
+            });
+
+            if (response && response.ok) {
+                const data = await response.json();
+                const r = data.result || {};
+
+                const perTargetLines = r.per_target
+                    ? Object.entries(r.per_target)
+                        .map(([uid, n]) => `<li>Usuario ${uid}: <b>${n}</b> nuevas</li>`)
+                        .join('')
+                    : '';
+
+                if (resultDiv) {
+                    resultDiv.innerHTML = `
+                        <div class="message success">
+                            ✅ ${data.message || 'Clonación completada.'}<br>
+                            Source images: <b>${r.source_images ?? 0}</b><br>
+                            Total creadas: <b>${r.assignments_created ?? 0}</b>
+                            ${perTargetLines ? `<ul style="margin-top:0.5rem;">${perTargetLines}</ul>` : ''}
+                        </div>
+                    `;
+                }
+
+                // Limpiar checks destino
+                document.querySelectorAll('#clone-target-users input:checked').forEach(x => x.checked = false);
+
+                // Refrescar stats
+                await this.loadGeneralStats();
+            } else {
+                let err = {};
+                try { err = await response.json(); } catch (_) { err = {}; }
+                if (resultDiv) {
+                    resultDiv.innerHTML = `
+                        <div class="message error">
+                            ❌ Error: ${err.error || 'No se pudo clonar'}
+                        </div>
+                    `;
+                }
+            }
+        } catch (error) {
+            console.error('Error cloning assignments:', error);
+            if (resultDiv) {
+                resultDiv.innerHTML = `
+                    <div class="message error">
+                        ❌ Error de conexión al clonar
+                    </div>
+                `;
+            }
+        }
+    }
+
 
     async loadRecentActivity() {
         try {
@@ -798,6 +912,12 @@ async function createAssignments() {
 async function createAutoAssignments() {
     await adminPanel.createAutoAssignments();
 }
+
+async function cloneAssignments() {
+    await adminPanel.cloneAssignments();
+}
+
+
 
 async function viewUserStats(userId) {
     // Mostrar indicador de carga

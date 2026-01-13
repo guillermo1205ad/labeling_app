@@ -281,6 +281,113 @@ class DatabaseService:
         finally:
             session.close()
 
+
+    def clone_assignments(
+        self,
+        source_user_id: int,
+        target_user_ids: List[int],
+        statuses: Optional[List[str]] = None,
+        set_status: str = "pending"
+    ) -> dict:
+        """
+        Clona asignaciones desde un usuario fuente hacia uno o más usuarios destino.
+
+        - Toma todos los image_id asignados al source (opcionalmente filtrados por status).
+        - Para cada target, crea Annotation (si no existe ya) con status = set_status.
+        - Retorna conteo total y por target.
+        """
+        session = self.get_session()
+        try:
+            valid_statuses = {"pending", "corrected", "approved", "discarded"}
+
+            if statuses:
+                bad = [s for s in statuses if s not in valid_statuses]
+                if bad:
+                    raise ValueError(
+                        f"Statuses inválidos: {bad}. Permitidos: {sorted(valid_statuses)}"
+                    )
+
+            if set_status not in valid_statuses:
+                raise ValueError(
+                    f"set_status inválido: {set_status}. Permitidos: {sorted(valid_statuses)}"
+                )
+
+            # Verificar source existe
+            source_user = session.query(User).filter_by(id=source_user_id).first()
+            if not source_user:
+                raise ValueError(f"Usuario fuente con ID {source_user_id} no existe")
+
+            # Verificar targets existen
+            if not target_user_ids:
+                raise ValueError("target_user_ids no puede estar vacío")
+
+            targets = session.query(User).filter(User.id.in_(target_user_ids)).all()
+            found_ids = {u.id for u in targets}
+            missing = [uid for uid in target_user_ids if uid not in found_ids]
+            if missing:
+                raise ValueError(f"Usuarios destino no existen: {missing}")
+
+            # Obtener image_ids del source (distinct)
+            q = session.query(Annotation.image_id).filter(Annotation.user_id == source_user_id)
+            if statuses:
+                q = q.filter(Annotation.status.in_(statuses))
+
+            source_image_ids = [row[0] for row in q.distinct().all()]
+            source_count = len(source_image_ids)
+
+            if source_count == 0:
+                return {
+                    "source_user_id": source_user_id,
+                    "target_user_ids": target_user_ids,
+                    "source_images": 0,
+                    "assignments_created": 0,
+                    "per_target": {str(tid): 0 for tid in target_user_ids},
+                }
+
+            now = datetime.now(timezone.utc)
+            per_target = {}
+            total_created = 0
+
+            for tid in target_user_ids:
+                # image_ids que YA están asignadas a este target
+                existing = session.query(Annotation.image_id).filter(
+                    Annotation.user_id == tid,
+                    Annotation.image_id.in_(source_image_ids),
+                ).all()
+                existing_ids = {r[0] for r in existing}
+
+                created_for_target = 0
+                for img_id in source_image_ids:
+                    if img_id in existing_ids:
+                        continue
+
+                    ann = Annotation()
+                    ann.user_id = tid
+                    ann.image_id = img_id
+                    ann.status = set_status
+                    ann.updated_at = now
+                    session.add(ann)
+                    created_for_target += 1
+
+                per_target[str(tid)] = created_for_target
+                total_created += created_for_target
+
+            session.commit()
+
+            return {
+                "source_user_id": source_user_id,
+                "target_user_ids": target_user_ids,
+                "source_images": source_count,
+                "assignments_created": total_created,
+                "per_target": per_target,
+            }
+
+        except Exception:
+            session.rollback()
+            raise
+        finally:
+            session.close()
+
     def assign_random_tasks(self, user_id: int, count: int, priority_unannotated: bool = True) -> int:
         """Asigna N tareas random a un usuario"""
         session = self.get_session()

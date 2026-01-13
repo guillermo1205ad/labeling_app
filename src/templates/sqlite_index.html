@@ -1,292 +1,112 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Corrector de Transcripciones OCR - Colaborativo</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}">
-    <style>
-        /* Estilos adicionales específicos para SQLite */
-        .container .header {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%) !important;
-            color: white !important;
-            padding: 1rem 2rem;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
-            position: relative;
-            z-index: 1;
-            text-align: left !important;
-            margin-bottom: 0 !important;
-        }
-        
-        .container .header h1 {
-            font-size: 1.5rem !important;
-            color: white !important;
-            text-shadow: 0 2px 4px rgba(0,0,0,0.5) !important;
-            font-weight: 600 !important;
-            letter-spacing: -0.5px;
-            margin: 0 !important;
-            z-index: 2;
-            position: relative;
-            background: none !important;
-            -webkit-background-clip: initial !important;
-            -webkit-text-fill-color: white !important;
-            background-clip: initial !important;
-        }
-        
-        .user-info {
-            display: flex;
-            align-items: center;
-            gap: 1rem;
-            color: white !important;
-            z-index: 2;
-        }
-        
-        .user-info span {
-            color: white !important;
-        }
-        
-        .logout-btn {
-            background: rgba(255,255,255,0.2);
-            border: 1px solid rgba(255,255,255,0.3);
-            color: white;
-            padding: 0.5rem 1rem;
-            border-radius: 5px;
-            cursor: pointer;
-            transition: background-color 0.3s;
-        }
-        
-        .logout-btn:hover {
-            background: rgba(255,255,255,0.3);
-        }
-        
-        /* Ocultar elementos cuando no hay tareas */
-        .no-tasks {
-            text-align: center;
-            padding: 3rem;
-            color: #666;
-        }
-        
-        .no-tasks h3 {
-            margin-bottom: 1rem;
-        }
-        
-        /* Estilos para navegación y vista previa */
-        .image-header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin-bottom: 1rem;
-            padding: 0.5rem;
-            background: rgba(255, 255, 255, 0.9);
-            border-radius: 5px;
-            backdrop-filter: blur(5px);
-        }
-        
-        .image-info {
-            display: flex;
-            align-items: center;
-            gap: 1rem;
-        }
-        
-        .image-id {
-            font-size: 0.9rem;
-            color: #555;
-        }
-        
-        .navigation-controls {
-            display: flex;
-            gap: 0.5rem;
-        }
-        
-        .btn-nav {
-            background: #6c757d;
-            color: white;
-            border: none;
-            padding: 0.4rem 0.8rem;
-            border-radius: 4px;
-            cursor: pointer;
-            font-size: 0.8rem;
-            transition: background-color 0.3s;
-        }
-        
-        .btn-nav:hover:not(:disabled) {
-            background: #5a6268;
-        }
-        
-        .btn-nav:disabled {
-            background: #adb5bd;
-            cursor: not-allowed;
-        }
-        
-        .pending-preview {
-            margin-top: 1rem;
-            padding-top: 1rem;
-            border-top: 1px solid rgba(255, 255, 255, 0.2);
-        }
-        
-        .pending-list {
-            max-height: 150px;
-            overflow-y: auto;
-            margin-top: 0.5rem;
-        }
-        
-        .pending-item {
-            background: rgba(255, 255, 255, 0.1);
-            margin: 0.2rem 0;
-            padding: 0.3rem 0.5rem;
-            border-radius: 3px;
-            font-size: 0.8rem;
-            cursor: pointer;
-            transition: background-color 0.3s;
-        }
-        
-        .pending-item:hover {
-            background: rgba(255, 255, 255, 0.2);
-        }
-        
-        .pending-item.current {
-            background: rgba(255, 255, 255, 0.3);
-            font-weight: bold;
-        }
-        
-        .pending-item.corrected {
-            border-left: 3px solid #27ae60;
-            color: #27ae60;
-        }
-        
-        .pending-item.approved {
-            border-left: 3px solid #3498db;
-            color: #3498db;
-        }
-        
-        .pending-item.discarded {
-            border-left: 3px solid #e74c3c;
-            color: #e74c3c;
-            text-decoration: line-through;
-        }
-        /* Estilo específico para el textarea de edición */
-        .edit-input {
-            width: 100%;
-            font-size: 1rem;
-            line-height: 1.5;
-            resize: vertical;
-        }
-    </style>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Evaluación de Captions</title>
+
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <style>
+    body { background: #f8f9fa; }
+    .card { border: 0; box-shadow: 0 6px 18px rgba(0,0,0,0.06); border-radius: 14px; }
+    .rating-group .btn { min-width: 44px; }
+    .caption-box { background: #fff; border-radius: 12px; padding: 14px; border: 1px solid #e9ecef; }
+    .muted { color: #6c757d; }
+    img.task-image { max-height: 420px; object-fit: contain; background: #fff; border-radius: 12px; border: 1px solid #e9ecef; }
+  </style>
 </head>
 <body>
+  <nav class="navbar navbar-expand-lg navbar-dark bg-dark">
     <div class="container">
-        <div class="header">
-            <h1>📝 Captioning - Colaborativo</h1>
-            <div class="user-info">
-                <span id="user-name">Cargando...</span>
-                <button class="logout-btn" onclick="logout()">Cerrar Sesión</button>
-            </div>
-        </div>
-
-        <div class="progress-container">
-            <div class="progress-bar">
-                <div class="progress-fill" id="progressBar" style="width: 0%;">0%</div>
-            </div>
-            <div class="stats">
-                <div class="stat">
-                    <div class="stat-number" id="totalTasks">-</div>
-                    <div class="stat-label">Total</div>
-                </div>
-                <div class="stat">
-                    <div class="stat-number" id="pendingTasks">-</div>
-                    <div class="stat-label">Pendientes</div>
-                </div>
-                <div class="stat">
-                    <div class="stat-number" id="correctedTasks">-</div>
-                    <div class="stat-label">Corregidas</div>
-                </div>
-                <div class="stat">
-                    <div class="stat-number" id="approvedTasks">-</div>
-                    <div class="stat-label">Aprobadas</div>
-                </div>
-                <div class="stat">
-                    <div class="stat-number" id="discardedTasks">-</div>
-                    <div class="stat-label">Descartadas</div>
-                </div>
-            </div>
-        </div>
-
-        <div class="main-content">
-            <div id="loadingDiv" class="loading">
-                <div class="spinner"></div>
-            </div>
-
-            <div id="workArea" class="hidden">
-                <!-- Layout principal optimizado -->
-                <div class="main-work-area">
-                    <!-- Área central con imagen y controles -->
-                    <div class="central-area">
-                        <!-- ID de imagen actual y navegación -->
-                        <div class="image-header">
-                            <div class="image-info">
-                                <span class="image-id">Imagen ID: <strong id="currentImageId">-</strong></span>
-                                <div class="navigation-controls">
-                                    <button id="prevBtn" class="btn btn-nav" title="Tarea anterior">
-                                        ← Anterior <span class="hotkey">←</span>
-                                    </button>
-                                    <button id="nextBtn" class="btn btn-nav" title="Siguiente tarea">
-                                        Siguiente → <span class="hotkey">→</span>
-                                    </button>
-                                </div>
-                            </div>
-                        </div>
-
-                        <!-- Imagen -->
-                        <div class="image-container">
-                            <img id="currentImage" class="current-image hidden" alt="Imagen actual">
-                            <div id="noImageMessage" class="hidden">
-                                <h3>⚠️ Imagen no encontrada</h3>
-                                <p>La imagen no existe en la carpeta especificada</p>
-                            </div>
-                        </div>
-
-                        <!-- Transcripción -->
-                        <div class="transcription-container">
-                            <div class="transcription-label">Caption actual:</div>
-                            <div id="transcriptionDisplay" class="transcription-text"></div>
-                            <textarea id="editInput" class="edit-input hidden" 
-                                      placeholder="Ingresa el caption correcto..."
-                                      rows="4"></textarea>
-                        </div>
-
-                        <!-- Acciones principales -->
-                        <div class="actions">
-                            <button id="correctBtn" class="btn btn-correct">
-                                ✓ Correcta <span class="hotkey">1</span>
-                            </button>
-                            <button id="editBtn" class="btn btn-edit">
-                                ✏️ Editar <span class="hotkey">2</span>
-                            </button>
-                            <button id="saveEditBtn" class="btn btn-save hidden">💾 Guardar</button>
-                            <button id="cancelBtn" class="btn btn-cancel hidden">✖️ Cancelar</button>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <div id="completionDiv" class="hidden">
-                <div class="completion-message">
-                    <h2>🎉 ¡Excelente trabajo!</h2>
-                    <p>No tienes más tareas pendientes por el momento.</p>
-                    <div class="no-tasks-actions">
-                        <button class="btn btn-edit" onclick="loadNextTask()">🔄 Buscar más tareas</button>
-                        <button class="btn btn-cancel" onclick="logout()">🚪 Cerrar sesión</button>
-                    </div>
-                </div>
-            </div>
-
-            <div id="errorDiv" class="error hidden"></div>
-        </div>
+      <a class="navbar-brand" href="#">Evaluación de Captions</a>
+      <div class="d-flex align-items-center gap-3">
+        <span class="text-white-50 small" id="userInfo">—</span>
+        <button class="btn btn-outline-light btn-sm" id="logoutBtn">Salir</button>
+      </div>
     </div>
+  </nav>
 
-    <script src="{{ url_for('static', filename='js/sqlite_app.js') }}"></script>
+  <main class="container my-4">
+    <div class="row g-4">
+      <div class="col-lg-7">
+        <div class="card p-3">
+          <div class="d-flex justify-content-between align-items-center mb-2">
+            <div>
+              <div class="fw-semibold">Imagen</div>
+              <div class="small muted" id="taskMeta">—</div>
+            </div>
+            <div class="badge text-bg-secondary" id="taskStatusBadge">—</div>
+          </div>
+          <div class="text-center">
+            <img id="taskImage" class="img-fluid task-image" alt="Imagen a evaluar" />
+          </div>
+        </div>
+      </div>
+
+      <div class="col-lg-5">
+        <div class="card p-3 mb-4">
+          <div class="fw-semibold mb-2">Caption a evaluar</div>
+          <div class="caption-box" id="captionText">Cargando…</div>
+        </div>
+
+        <div class="card p-3">
+          <div class="fw-semibold mb-3">Evalúa la calidad del caption (1 a 5)</div>
+
+          <div class="mb-3">
+            <div class="d-flex justify-content-between align-items-center">
+              <div class="fw-medium">Relevancia Visual</div>
+              <div class="small muted" id="rvHint">1 = no coincide · 5 = coincide totalmente</div>
+            </div>
+            <div class="btn-group rating-group mt-2" role="group" aria-label="Relevancia Visual" data-criterion="relevance_visual">
+              <button type="button" class="btn btn-outline-primary" data-value="1">1</button>
+              <button type="button" class="btn btn-outline-primary" data-value="2">2</button>
+              <button type="button" class="btn btn-outline-primary" data-value="3">3</button>
+              <button type="button" class="btn btn-outline-primary" data-value="4">4</button>
+              <button type="button" class="btn btn-outline-primary" data-value="5">5</button>
+            </div>
+          </div>
+
+          <div class="mb-3">
+            <div class="d-flex justify-content-between align-items-center">
+              <div class="fw-medium">Precisión Fáctica</div>
+              <div class="small muted">1 = muchas alucinaciones · 5 = totalmente correcto</div>
+            </div>
+            <div class="btn-group rating-group mt-2" role="group" aria-label="Precisión Fáctica" data-criterion="factual_accuracy">
+              <button type="button" class="btn btn-outline-primary" data-value="1">1</button>
+              <button type="button" class="btn btn-outline-primary" data-value="2">2</button>
+              <button type="button" class="btn btn-outline-primary" data-value="3">3</button>
+              <button type="button" class="btn btn-outline-primary" data-value="4">4</button>
+              <button type="button" class="btn btn-outline-primary" data-value="5">5</button>
+            </div>
+          </div>
+
+          <div class="mb-3">
+            <div class="d-flex justify-content-between align-items-center">
+              <div class="fw-medium">Neutralidad</div>
+              <div class="small muted">1 = sesgado · 5 = neutral</div>
+            </div>
+            <div class="btn-group rating-group mt-2" role="group" aria-label="Neutralidad" data-criterion="neutrality">
+              <button type="button" class="btn btn-outline-primary" data-value="1">1</button>
+              <button type="button" class="btn btn-outline-primary" data-value="2">2</button>
+              <button type="button" class="btn btn-outline-primary" data-value="3">3</button>
+              <button type="button" class="btn btn-outline-primary" data-value="4">4</button>
+              <button type="button" class="btn btn-outline-primary" data-value="5">5</button>
+            </div>
+          </div>
+
+          <div class="d-grid gap-2">
+            <button class="btn btn-success" id="saveEvaluationBtn" disabled>Guardar evaluación y continuar</button>
+          </div>
+
+          <div class="mt-3">
+            <div id="statusMessage" class="small muted"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="{{ url_for('static', filename='js/sqlite_app.js') }}"></script>
 </body>
 </html>
