@@ -35,7 +35,7 @@ cur.execute("""
 """)
 rows = cur.fetchall()
 
-csv_path = "/home/gperalta/labeling_app/captions_sample.csv"
+csv_path = "/home/gperalta/labeling_app/muestra_ac2.csv"
 with open(csv_path, "w", newline="", encoding="utf-8") as f:
     writer = csv.writer(f)
     writer.writerow(["image_path", "caption"])

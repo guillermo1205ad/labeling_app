@@ -175,6 +175,14 @@ body {
     justify-content: center;
     min-height: 400px;
     width: 100%;
+    position: relative;
+    overflow: hidden;
+}
+
+.image-container.zoomed {
+    overflow: hidden;
+    align-items: flex-start;
+    justify-content: flex-start;
 }
 
 .current-image {
@@ -184,13 +192,22 @@ body {
     border-radius: 10px;
     box-shadow: 0 10px 20px rgba(0,0,0,0.1);
     object-fit: contain;
+    cursor: zoom-in;
+    transition: transform 0.2s ease;
+    transform-origin: top left;
 }
 
-.current-image.small-image {
-    min-width: 300px;
-    image-rendering: pixelated;
-    image-rendering: -moz-crisp-edges;
-    image-rendering: crisp-edges;
+.image-container.zoomed .current-image {
+    cursor: grab;
+}
+
+.current-image.zoomed {
+    max-width: none;
+    max-height: none;
+}
+
+.current-image.zoomed.dragging {
+    cursor: grabbing;
 }
 
 /* Transcription */

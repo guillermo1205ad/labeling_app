@@ -143,7 +143,7 @@ class APIService {
             } catch (error) {
                 // Refresh falló, redirigir a login
                 window.location.href = '/login';
-                return;
+                return null;
             }
         }
 
@@ -151,36 +151,68 @@ class APIService {
         if (response.status === 401) {
             JWTService.clearTokens();
             window.location.href = '/login';
-            return;
+            return null;
         }
 
         return response;
     }
 
+    // Nuevo método para manejar parseo seguro de JSON o texto
+    static async parseJsonResponse(response) {
+        if (!response) return {};
+        const contentType = response.headers.get('content-type');
+        try {
+            if (contentType && contentType.includes('application/json')) {
+                return await response.json();
+            } else {
+                return { text: await response.text() };
+            }
+        } catch (e) {
+            return {};
+        }
+    }
+
     static async getCurrentTask() {
         const response = await this.makeRequest('/api/v2/task/next');
+        if (!response) return {};
         if (response.status === 204) {
             return { completed: true };
         }
-        return await response.json();
+        if (!response.ok) {
+            let data = await this.parseJsonResponse(response);
+            throw new Error(data?.message || 'Error obteniendo tarea actual');
+        }
+        return await this.parseJsonResponse(response);
     }
 
     static async getTaskHistory(limit = 10) {
         const response = await this.makeRequest(`/api/v2/task/history?limit=${limit}`);
-        return await response.json();
+        if (!response) return { history: [] };
+        if (!response.ok) {
+            let data = await this.parseJsonResponse(response);
+            throw new Error(data?.message || 'Error obteniendo historial');
+        }
+        return await this.parseJsonResponse(response);
     }
 
     static async getPendingPreview(limit = 10) {
         const response = await this.makeRequest(`/api/v2/task/pending-preview?limit=${limit}`);
-        return await response.json();
+        if (!response) return { pending: [] };
+        if (!response.ok) {
+            let data = await this.parseJsonResponse(response);
+            throw new Error(data?.message || 'Error obteniendo tareas pendientes');
+        }
+        return await this.parseJsonResponse(response);
     }
 
     static async loadSpecificTask(annotationId) {
         const response = await this.makeRequest(`/api/v2/task/load/${annotationId}`);
+        if (!response) throw new Error('No response al cargar tarea');
         if (response.ok) {
-            return await response.json();
+            return await this.parseJsonResponse(response);
         }
-        throw new Error('Task not found');
+        let data = await this.parseJsonResponse(response);
+        throw new Error(data?.message || 'Task not found');
     }
 
     static async submitAction(annotationId, action, correctedText = null) {
@@ -194,17 +226,32 @@ class APIService {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload)
         });
-        return await response.json();
+        if (!response) throw new Error('No response al enviar acción');
+        if (!response.ok) {
+            let data = await this.parseJsonResponse(response);
+            throw new Error(data?.message || 'Error enviando acción');
+        }
+        return await this.parseJsonResponse(response);
     }
 
     static async getUserStats() {
         const response = await this.makeRequest('/api/v2/stats');
-        return await response.json();
+        if (!response) return {};
+        if (!response.ok) {
+            let data = await this.parseJsonResponse(response);
+            throw new Error(data?.message || 'Error obteniendo estadísticas');
+        }
+        return await this.parseJsonResponse(response);
     }
 
     static async getUserInfo() {
         const response = await this.makeRequest('/api/v2/me');
-        return await response.json();
+        if (!response) return {};
+        if (!response.ok) {
+            let data = await this.parseJsonResponse(response);
+            throw new Error(data?.message || 'Error obteniendo usuario');
+        }
+        return await this.parseJsonResponse(response);
     }
 
     static async logout() {
@@ -223,6 +270,21 @@ class APIService {
 class UIManager {
     constructor() {
         this.previousStats = {};
+        // Para zoom de imagen
+        this.imageContainer = document.getElementById('imageContainer');
+        this.imageElement = document.getElementById('currentImage');
+        this.noImageMessage = document.getElementById('noImageMessage');
+        this.imageZoomState = {
+            scale: 1,
+            originX: 0.5,
+            originY: 0.5,
+            panX: 0,
+            panY: 0,
+            isPanning: false,
+            startX: 0,
+            startY: 0
+        };
+        this.initializeImageZoom();
     }
 
     showLoading(show) {
@@ -284,35 +346,150 @@ class UIManager {
     }
 
     updateImage(imageData) {
-        const imageElement = document.getElementById('currentImage');
-        const noImageMessage = document.getElementById('noImageMessage');
-        
+        // Resetear zoom al cambiar de imagen
+        this.resetImageZoomState();
+        // Mostrar título con instrucciones de zoom
+        const imageHeader = document.querySelector('.image-header');
+        if (imageHeader && !imageHeader.querySelector('.zoom-tip')) {
+            const tip = document.createElement('div');
+            tip.className = 'zoom-tip';
+            tip.style.cssText = 'font-size: 0.85rem; color: #888; margin-bottom: 2px;';
+            tip.textContent = '🔍 Usa la rueda del mouse o doble clic para hacer zoom en la imagen';
+            imageHeader.appendChild(tip);
+        }
         if (imageData.image_path) {
             // Extraer solo el nombre del archivo de la ruta completa
             const imageName = imageData.image_path.split('/').pop();
-            imageElement.src = `/images/${imageName}`;
-            imageElement.classList.remove('hidden');
-            noImageMessage.classList.add('hidden');
-            
-            imageElement.onload = function() {
+            this.imageElement.src = `/images/${imageName}`;
+            this.imageElement.classList.remove('hidden');
+            this.noImageMessage.classList.add('hidden');
+            this.imageElement.onload = () => {
                 // Ajustar tamaño para imágenes pequeñas (como en la versión original)
-                if (this.naturalWidth < 200 || this.naturalHeight < 100) {
-                    this.classList.add('small-image');
-                    this.style.minWidth = '400px';
+                if (this.imageElement.naturalWidth < 200 || this.imageElement.naturalHeight < 100) {
+                    this.imageElement.classList.add('small-image');
+                    this.imageElement.style.minWidth = '400px';
                 } else {
-                    this.classList.remove('small-image');
-                    this.style.minWidth = '';
+                    this.imageElement.classList.remove('small-image');
+                    this.imageElement.style.minWidth = '';
                 }
+                this.resetImageZoomState();
             };
-
-            imageElement.onerror = function() {
-                // Si la imagen no carga, mostrar mensaje de error
-                imageElement.classList.add('hidden');
-                noImageMessage.classList.remove('hidden');
+            this.imageElement.onerror = () => {
+                this.imageElement.classList.add('hidden');
+                this.noImageMessage.classList.remove('hidden');
             };
         } else {
-            imageElement.classList.add('hidden');
-            noImageMessage.classList.remove('hidden');
+            this.imageElement.classList.add('hidden');
+            this.noImageMessage.classList.remove('hidden');
+        }
+    }
+
+    // Inicializar zoom y pan para la imagen
+    initializeImageZoom() {
+        if (!this.imageElement) return;
+        // Zoom con rueda
+        this.imageElement.addEventListener('wheel', (e) => this.handleImageWheel(e));
+        // Doble clic para alternar zoom
+        this.imageElement.addEventListener('dblclick', (e) => this.toggleImageZoom(e));
+        // Pan (arrastrar con el mouse)
+        this.imageElement.addEventListener('pointerdown', (e) => this.handleImagePointerDown(e));
+        window.addEventListener('pointermove', (e) => this.handleImagePointerMove(e));
+        window.addEventListener('pointerup', (e) => this.handleImagePointerUp(e));
+    }
+
+    toggleImageZoom(e) {
+        if (!this.imageElement) return;
+        // Si ya está muy cerca de 1x, hacer zoom; si no, resetear
+        if (this.imageZoomState.scale < 1.5) {
+            // Centrar zoom en el punto clickeado
+            const rect = this.imageElement.getBoundingClientRect();
+            const offsetX = (e.clientX - rect.left) / rect.width;
+            const offsetY = (e.clientY - rect.top) / rect.height;
+            this.imageZoomState.scale = 2.5;
+            this.imageZoomState.originX = offsetX;
+            this.imageZoomState.originY = offsetY;
+            this.imageZoomState.panX = 0;
+            this.imageZoomState.panY = 0;
+        } else {
+            this.resetImageZoomState();
+        }
+        this.applyImageTransform();
+    }
+
+    resetImageZoom() {
+        this.resetImageZoomState();
+        this.applyImageTransform();
+    }
+
+    resetImageZoomState() {
+        this.imageZoomState.scale = 1;
+        this.imageZoomState.originX = 0.5;
+        this.imageZoomState.originY = 0.5;
+        this.imageZoomState.panX = 0;
+        this.imageZoomState.panY = 0;
+        this.imageZoomState.isPanning = false;
+    }
+
+    applyImageTransform() {
+        if (!this.imageElement) return;
+        const { scale, originX, originY, panX, panY } = this.imageZoomState;
+        this.imageElement.style.transition = 'transform 0.1s';
+        this.imageElement.style.transformOrigin = `${originX * 100}% ${originY * 100}%`;
+        this.imageElement.style.transform = `scale(${scale}) translate(${panX}px, ${panY}px)`;
+    }
+
+    handleImageWheel(e) {
+        if (!this.imageElement) return;
+        e.preventDefault();
+        const rect = this.imageElement.getBoundingClientRect();
+        const offsetX = (e.clientX - rect.left) / rect.width;
+        const offsetY = (e.clientY - rect.top) / rect.height;
+        let scale = this.imageZoomState.scale;
+        const delta = e.deltaY < 0 ? 0.2 : -0.2;
+        let newScale = Math.min(Math.max(scale + delta, 1), 5);
+        // Ajustar origen para zoom natural
+        if (newScale !== scale) {
+            this.imageZoomState.originX = offsetX;
+            this.imageZoomState.originY = offsetY;
+            this.imageZoomState.scale = newScale;
+            this.applyImageTransform();
+        }
+    }
+
+    handleImagePointerDown(e) {
+        if (!this.imageElement) return;
+        if (this.imageZoomState.scale <= 1) return;
+        this.imageZoomState.isPanning = true;
+        this.imageZoomState.startX = e.clientX;
+        this.imageZoomState.startY = e.clientY;
+        this.imageElement.style.cursor = 'grabbing';
+    }
+
+    handleImagePointerMove(e) {
+        if (!this.imageElement) return;
+        if (!this.imageZoomState.isPanning) return;
+        const dx = e.clientX - this.imageZoomState.startX;
+        const dy = e.clientY - this.imageZoomState.startY;
+        this.imageZoomState.startX = e.clientX;
+        this.imageZoomState.startY = e.clientY;
+        this.imageZoomState.panX += dx / this.imageZoomState.scale;
+        this.imageZoomState.panY += dy / this.imageZoomState.scale;
+        this.applyImageTransform();
+    }
+
+    handleImagePointerUp(e) {
+        if (!this.imageElement) return;
+        if (this.imageZoomState.isPanning) {
+            this.imageZoomState.isPanning = false;
+            this.imageElement.style.cursor = '';
+        }
+    }
+
+    clearError() {
+        const errorDiv = document.getElementById('errorDiv');
+        if (errorDiv) {
+            errorDiv.textContent = '';
+            errorDiv.classList.add('hidden');
         }
     }
 
@@ -605,25 +782,23 @@ class AppController {
     async loadCurrentTask() {
         try {
             this.uiManager.showLoading(true);
+            this.uiManager.clearError();
             const taskData = await APIService.getCurrentTask();
-            
             if (taskData.completed) {
                 this.uiManager.showCompletion();
                 return;
             }
-            
             this.currentTask = taskData;
             this.currentAnnotationId = taskData.annotation_id;
             this.historyIndex = -1; // Resetear a tarea actual
             this.updateUI();
-            // Solo actualizar botones si ya tenemos historial o si taskHistory está definido
             if (this.taskHistory !== undefined) {
                 this.updateNavigationButtons();
             }
             console.log('Current task loaded:', taskData.annotation_id);
         } catch (error) {
             console.error('Error loading task:', error);
-            this.uiManager.showError('Error cargando tarea');
+            this.uiManager.showError(error.message || 'Error cargando tarea');
         } finally {
             this.uiManager.showLoading(false);
         }
@@ -720,24 +895,25 @@ class AppController {
     async updatePendingPreview() {
         try {
             const data = await APIService.getPendingPreview(10);
-            this.pendingTasks = data.pending;
+            this.pendingTasks = Array.isArray(data.pending) ? data.pending : [];
             this.updatePendingUI();
         } catch (error) {
             console.error('Error updating pending preview:', error);
+            this.pendingTasks = [];
+            this.updatePendingUI();
         }
     }
 
     updatePendingUI() {
         const container = document.getElementById('pendingTasksPreview');
-        if (this.pendingTasks.length === 0) {
+        if (!container) return;
+        if (!Array.isArray(this.pendingTasks) || this.pendingTasks.length === 0) {
             container.innerHTML = '<div class="pending-item">No hay tareas pendientes</div>';
             return;
         }
 
         container.innerHTML = this.pendingTasks.map((task, index) => {
             const isCurrent = this.currentTask && task.annotation_id === this.currentTask.annotation_id;
-            
-            // Determinar indicador de estado
             let statusIcon = '';
             let statusClass = '';
             if (task.status === 'corrected') {
@@ -750,7 +926,6 @@ class AppController {
                 statusIcon = '🗑️';
                 statusClass = 'discarded';
             }
-            
             return `
                 <div class="pending-item ${isCurrent ? 'current' : ''} ${statusClass}" 
                      onclick="window.appController.loadTaskFromPreview(${task.annotation_id})"
@@ -883,55 +1058,47 @@ class AppController {
         }
     }
 
+    async fadeMainWorkArea() {
+        const mainArea = document.querySelector('.main-work-area');
+        if (!mainArea) return;
+        mainArea.style.transition = 'opacity 0.1s ease-in-out';
+        mainArea.style.opacity = '0.2';
+        await new Promise(resolve => setTimeout(resolve, 150));
+        mainArea.style.opacity = '1';
+        await new Promise(resolve => setTimeout(resolve, 120));
+    }
+
+    async refreshTaskData() {
+        await this.loadTaskHistory();
+        await this.loadCurrentTask();
+        await this.updatePendingPreview();
+    }
+
     async submitAction(action) {
         if (!this.currentAnnotationId) return;
-        
-        // Si estamos en modo historial, no permitir cambios
         if (this.historyIndex >= 0) {
             this.uiManager.showError('No puedes modificar tareas del historial. Ve a la tarea actual primero.');
             return;
         }
-        
         try {
-            // Deshabilitar botones durante el procesamiento
             this.disableButtons(true);
-            
             await APIService.submitAction(this.currentAnnotationId, action);
-            
-            // Actualizar inmediatamente el estado para mostrar confirmación visual
             if (this.currentTask) {
                 this.currentTask.status = action;
-                this.updateUI(); // Mostrar el cambio de estado inmediatamente
-                
-                // Mostrar mensaje de confirmación apropiado
+                this.updateUI();
                 if (action === 'discarded') {
                     this.showSuccessMessage('🗑️ Imagen descartada exitosamente');
                 } else if (action === 'approved') {
                     this.showSuccessMessage('✓ Imagen aprobada exitosamente');
                 }
             }
-            
             await this.updateStats();
-            
-            // Efecto de parpadeo más dramático (como en la versión original)
-            const mainArea = document.querySelector('.main-work-area');
-            mainArea.style.transition = 'opacity 0.1s ease-in-out';
-            mainArea.style.opacity = '0.2';
-            
-            setTimeout(async () => {
-                mainArea.style.opacity = '1';
-                
-                // Actualizar historial para incluir la tarea recién completada
-                await this.loadTaskHistory();
-                
-                await this.loadCurrentTask();
-                await this.updatePendingPreview();
-                this.disableButtons(false);
-            }, 150);
-            
+            await this.fadeMainWorkArea();
+            await this.refreshTaskData();
+            this.disableButtons(false);
         } catch (error) {
             console.error('Error submitting action:', error);
-            this.uiManager.showError('Error procesando acción');
+            this.uiManager.showError(error.message || 'Error procesando acción');
             this.disableButtons(false);
         }
     }
@@ -958,50 +1125,27 @@ class AppController {
 
     async saveEdit() {
         const newTranscription = this.editModeManager.getEditedText();
-        
         if (!newTranscription) {
             this.uiManager.showError('Por favor, ingresa el texto corregido');
             return;
         }
-        
         try {
-            // Deshabilitar botones durante el procesamiento
             this.disableButtons(true);
-            
             await APIService.submitAction(this.currentAnnotationId, 'corrected', newTranscription);
             this.editModeManager.cancelEdit();
-            
-            // Actualizar inmediatamente la tarea actual con el texto corregido para mostrar confirmación visual
             if (this.currentTask) {
                 this.currentTask.corrected_text = newTranscription;
-                this.currentTask.status = 'corrected'; // Asegurar que el estado sea corrected
-                this.updateUI(); // Mostrar el texto corregido inmediatamente
-                
-                // Mostrar mensaje de confirmación temporal
+                this.currentTask.status = 'corrected';
+                this.updateUI();
                 this.showSuccessMessage('✓ Corrección guardada exitosamente');
             }
-            
             await this.updateStats();
-            
-            // Efecto de parpadeo
-            const mainArea = document.querySelector('.main-work-area');
-            mainArea.style.transition = 'opacity 0.1s ease-in-out';
-            mainArea.style.opacity = '0.2';
-            
-            setTimeout(async () => {
-                mainArea.style.opacity = '1';
-                
-                // Actualizar historial
-                await this.loadTaskHistory();
-                
-                await this.loadCurrentTask();
-                await this.updatePendingPreview();
-                this.disableButtons(false);
-            }, 150);
-            
+            await this.fadeMainWorkArea();
+            await this.refreshTaskData();
+            this.disableButtons(false);
         } catch (error) {
             console.error('Error saving edit:', error);
-            this.uiManager.showError('Error guardando corrección');
+            this.uiManager.showError(error.message || 'Error guardando corrección');
             this.disableButtons(false);
         }
     }

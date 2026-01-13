@@ -1,4 +1,6 @@
+# =========================
 # Python
+# =========================
 __pycache__/
 *.py[cod]
 *$py.class
@@ -20,43 +22,84 @@ wheels/
 .installed.cfg
 *.egg
 
-# Virtual Environment
+# =========================
+# Virtual Environments
+# =========================
+.venv/
 venv/
 env/
 ENV/
 
-# IDE
+# =========================
+# IDE / Editor
+# =========================
 .vscode/
 .idea/
 *.swp
 *.swo
 
+# =========================
 # OS
+# =========================
 .DS_Store
 Thumbs.db
 
+# =========================
 # Flask
+# =========================
 instance/
 .webassets-cache
 
-# Data files (opcional - puedes comentar si quieres incluir los datos)
-*.pkl
-
+# =========================
 # Logs
+# =========================
+logs/
 *.log
 nohup.out
 
-# Temporary files
+# =========================
+# Temporary / Runtime
+# =========================
 *.tmp
 *.temp
 ngrok
-*.env
-src/data/words_cropped_raw/
 
-# No subir imágenes ni datos pesados
+# =========================
+# Environment / Secrets (NO subir)
+# =========================
+.env
+.env.*
+*.env
+*.env.*
+envs/*.env
+envs/*.env.*
+src/.jwt_secret
+*.key
+*.pem
+
+# =========================
+# Databases / Backups (NO subir)
+# =========================
+*.db
+*.sqlite
+*.sqlite3
+data/*.db
+src/labeling_app.db
+src/data/database.db
+src/db_backups/
+
+# =========================
+# Data folders (NO subir)
+# =========================
 src/data/words_cropped_raw/
 src/data/words_raw/
 src/data/images/
+
+# =========================
+# Images (opcional: aquí está AGRESIVO)
+# Si quieres permitir imágenes fuera de src/data/,
+# comenta estas 3 líneas y deja solo los folders arriba.
+# =========================
 *.jpg
-*.png
 *.jpeg
+*.png

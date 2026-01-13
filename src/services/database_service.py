@@ -467,7 +467,8 @@ class DatabaseService:
                 func.count(Annotation.id).label('total'),
                 func.sum(case((Annotation.status == 'pending', 1), else_=0)).label('pending'),
                 func.sum(case((Annotation.status == 'corrected', 1), else_=0)).label('corrected'),
-                func.sum(case((Annotation.status == 'approved', 1), else_=0)).label('approved')
+                func.sum(case((Annotation.status == 'approved', 1), else_=0)).label('approved'),
+                func.sum(case((Annotation.status == 'discarded', 1), else_=0)).label('discarded')
             ).filter(Annotation.user_id == user_id).first()
             
             stats = {
@@ -475,6 +476,7 @@ class DatabaseService:
                 'pending': result.pending or 0,
                 'corrected': result.corrected or 0,
                 'approved': result.approved or 0,
+                'discarded': result.discarded or 0,
             }
             return stats
         finally:
